@@ -74,3 +74,23 @@ llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 Strata-Qwen3-IQ3_S-Greedy
 D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s_greedy.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen3.8-Flash-Next-UD-Q4_K_XL
+D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen3.8-Flash-Next-UD-Q4_K_XL-Greedy
+D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl_greedy.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen3-IQ3_S-Speedy
+D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s_speedy.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen3.8-Flash-Next-UD-Q4_K_XL-Speedy
+D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl_speedy.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-DeepSeek-V4.1-Flash-IST-DAS-2.00bpw
+D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-deepseek-v4.1-flash-ist-das-2.00bpw.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
