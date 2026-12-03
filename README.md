@@ -279,6 +279,13 @@ You can create your own model_file.txt from scratch or save the model_file_examp
 
 ##   Change Log
 
+*   12/03/2026 -
+    *   **Local control endpoint — model swaps through the launcher** — the launcher now listens on `http://127.0.0.1:8765` so `Swap-Model.ps1` (and other local tools) can drive start/stop *inside* the launcher: the engine stays a child of the launcher and the GUI shows the real load log, status colour and tokens/s instead of a detached cmd window.
+        *   `POST /start {"entry": "<profile>", "port": <port>}` selects the profile, frees the port and loads it; `port` rewrites `--port` for this launch only, the saved entry is untouched. `POST /stop` runs the launcher's full stop. `GET /status` / `GET /entries` report status, loaded entry, port, PID and the profile list.
+        *   **Web UI stays off for swaps** — `Enable Web UI` / `Auto-Open Web UI` now default off and are persisted (`ui_options.json`); a control-driven load forces `--no-webui` (llama.cpp), strips `--open` (Strata) and never opens a browser.
+        *   Loopback-only with a Host-header rebinding guard; a taken port fails open — the launcher still starts, the endpoint just logs it.
+        *   Hardened: a second launcher instance can no longer hijack or break the running instance's control port, and control-driven loads never pop modal dialogs (they log and return the reason instead), so an unattended swap cannot hang.
+
 *   10/18/2026 -
     *  **Reasons** — so I have upgraded my ram to 128gb and able to play around with Qwen 3.8 Flash next model, particularly using Strata running Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S from ISTA-DASLab. So I figure why not add this to this launcher so I can see all the config/parameters from the json file. I managed to run it fine on my system, window 10. as for other os, I am not able to test. You can copy my own models txt file, particularly the strata profiles(greedy and non greedy) and manipulate it from there to start if ya want.
     *   **Strata inference engine support** — full integration of the Strata engine (`serve/server.py` wrapper + `strata.exe`) alongside Llama.cpp and NInfer, with two example profiles (`Strata-Qwen3-IQ3_S` and `Strata-Qwen3-IQ3_S-Greedy`) in the default template

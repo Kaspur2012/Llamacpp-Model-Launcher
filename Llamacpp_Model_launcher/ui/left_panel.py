@@ -55,14 +55,16 @@ class LeftPanel(QWidget):
         layout.addWidget(self.model_dropdown)
 
         options_layout = QHBoxLayout()
+        # Both default OFF. A model swap is unattended (Swap-Model.ps1 drives it), and a
+        # browser tab on every load is noise; MainWindow persists whatever the user picks.
         self.webui_checkbox = QCheckBox('Enable Web UI')
-        self.webui_checkbox.setChecked(True)
+        self.webui_checkbox.setChecked(False)
         # toggled(bool) instead of stateChanged: stateChanged delivers a
         # CheckState whose int value differs between Qt builds, while toggled
         # always delivers a plain bool.
         self.webui_checkbox.toggled.connect(self.webui_toggled)
         self.open_on_load_checkbox = QCheckBox('Auto-Open Web UI')
-        self.open_on_load_checkbox.setChecked(True)
+        self.open_on_load_checkbox.setChecked(False)
         options_layout.addWidget(self.webui_checkbox)
         options_layout.addWidget(self.open_on_load_checkbox)
         options_layout.addStretch()

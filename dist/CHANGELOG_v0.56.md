@@ -95,3 +95,30 @@ The server output viewer is now bounded (~200 K characters, trimmed on a line bo
 - `main_window.py`: Strata launch preflight (port guard, greedy regen-if-missing, privilege enable + log lines, unsaved config edits written to the JSON before launch), `ready:` line → LOADED, full-stop on unload, config saved before models.txt, wizard gate, engine-arg browser routing
 - `main_window.py`: `_resolve_program()` — bare executables resolved against the server directory then `PATH` before `QProcess.start()` — plus an `errorOccurred` handler that turns `FailedToStart` into a visible Error status instead of a silent stuck Loading
 - `system_analyzer.py`, `tuning_wizard.py`, `left_panel.py`, `summary_panel.py`: the fixes listed above
+
+## 2026-12-03 — Local control endpoint: model swaps through the launcher 🤖
+
+### New Feature
+
+**The launcher can now be driven from the command line.** A loopback HTTP control endpoint (`http://127.0.0.1:8765`) lets `Swap-Model.ps1` (and any other local tool) start/stop engines *inside the launcher* instead of spawning a detached cmd window whose output nobody sees:
+
+- `POST /start {"entry": "<profile name>", "port": <port>}` — selects the profile, frees the port, and loads the engine as the launcher's own child process. `port` rewrites `--port` for this launch only; the saved entry is untouched.
+- `POST /stop` — the launcher's normal Stop (full Strata stop included).
+- `GET /status` / `GET /entries` — current status (`loading` / `loaded` / `unloaded`), loaded entry, port, PID, and the full profile list.
+- The GUI stays the source of truth: the load log, status colour and tokens/s are visible while the swap runs.
+
+**Web UI is never enabled for swaps.** `Enable Web UI` and `Auto-Open Web UI` now default **off** and are persisted (`ui_options.json` next to `config.ini`), so a relaunch keeps your choice. A control-driven load additionally forces `--no-webui` for llama.cpp, strips `--open` from Strata, and never opens a browser — whatever the checkboxes say.
+
+### Fixes & Improvements
+
+- **No control-port hijacking.** Python's HTTP server sets `SO_REUSEADDR`, which on Windows lets a second process bind a port that is already listening — two launcher instances would silently share/hijack `:8765` and a swap could talk to the wrong window. The control server now refuses a taken port (fail-open: the launcher still starts, the endpoint just logs that it is not listening).
+- **A failed bind no longer breaks the running launcher.** The bridge is installed only after the socket is successfully bound; previously a second instance that could not bind nulled the shared handler bridge and killed the first instance's endpoint.
+- **Swaps can never hang on a dialog.** Load-abort paths (missing directory, empty command, busy port, greedy-regen failure, config-write failure) show a modal dialog for the user but log `[CONTROL] Load aborted: …` and return the reason in the JSON response when driven by the control endpoint — a modal dialog would freeze the GUI thread and the waiting HTTP request.
+- **`/status` reports `loaded` for llama.cpp entries too** (falls back to the editor's `--port` when the engine is not Strata).
+- **Swap suppression is unconditional** for control-driven loads (previously only when a port override was given).
+
+### Technical Changes
+
+- **New** `core/control_server.py` — loopback control endpoint: `ThreadingHTTPServer` on `127.0.0.1`, Host-header rebinding guard, daemon HTTP thread, `ControlBridge` Qt signal fan-out with FIFO answers
+- `main_window.py`: control slots (`_ctl_start` / `_ctl_stop` / `_ctl_status`), `load_model(port_override=…, control=…)`, `_load_abort`, persisted UI options via `ui_options.json`, control server shutdown on close
+- `left_panel.py`: `Enable Web UI` / `Auto-Open Web UI` default off

@@ -7,6 +7,7 @@ __pycache__/
 # User-specific config and models
 my_models.txt
 config.ini
+ui_options.json
 Llamacpp_Model_launcher/config.ini
 Llamacpp_Model_launcher/ui/config.ini
 

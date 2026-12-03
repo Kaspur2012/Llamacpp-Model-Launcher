@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 import webbrowser
 import re
 from PyQt6.QtWidgets import (QWidget, QHBoxLayout, QSplitter, QFileDialog,
@@ -25,6 +26,8 @@ from Llamacpp_Model_launcher.core.platform_utils import (IS_WINDOWS, IS_MACOS, g
                                                          regenerate_greedy_config, strata_full_stop)
 from Llamacpp_Model_launcher.core.strata_config import save_config
 from Llamacpp_Model_launcher.core.workers import ApiRequestWorker, StabilityRequestWorker
+from Llamacpp_Model_launcher.core.control_server import (
+    ControlBridge, start_control_server, DEFAULT_CONTROL_PORT)
 
 from Llamacpp_Model_launcher.system_analyzer import SystemAnalyzer
 from Llamacpp_Model_launcher.tuning_wizard import TuningWizard
@@ -49,6 +52,10 @@ class MainWindow(QWidget):
         self._loaded_is_strata = False
         self._loaded_port = None
         self._pending_strata_note = ""
+        # A swap driven by the control endpoint must never pop a browser window: it happens
+        # unattended, dozens of times a day. Set by load_model(port_override=...), cleared by
+        # any user-initiated load.
+        self._control_suppress_browser = False
 
         self.config_manager = ConfigManager(self.config_file)
         self.model_manager = ModelManager(self.models_file)
@@ -141,6 +148,26 @@ class MainWindow(QWidget):
         self.populate_model_dropdown(resolved_models_file)
         if resolved_models_file:
             self.update_path_labels()
+
+        # Local control endpoint: lets Swap-Model.ps1 (and anything else) drive THIS window's
+        # start/stop, so the launcher stays the parent of the engine and the user sees the real
+        # load log, status colour and tokens/s instead of a detached cmd window.
+        self.control_bridge = ControlBridge(self)
+        self.control_bridge.start_requested.connect(self._ctl_start)
+        self.control_bridge.stop_requested.connect(self._ctl_stop)
+        self.control_bridge.status_requested.connect(self._ctl_status)
+        self.control_server, self.control_error = start_control_server(
+            self.control_bridge, self._control_port())
+        if self.control_server is None:
+            self.log_diagnostic(f"[CONTROL] not listening: {self.control_error}")
+        else:
+            self.log_diagnostic(f"[CONTROL] listening on http://127.0.0.1:{self._control_port()}")
+
+        # Restore the user's Web-UI choices; persist every change so a relaunch does not
+        # silently turn the browser popup back on.
+        self._load_ui_options()
+        self.left_panel.webui_checkbox.toggled.connect(lambda v: self._save_ui_option('enable_webui', v))
+        self.left_panel.open_on_load_checkbox.toggled.connect(lambda v: self._save_ui_option('auto_open_webui', v))
 
     def _init_ui(self):
         self.setWindowTitle('Llama.cpp Model Launcher')
@@ -1091,6 +1118,16 @@ class MainWindow(QWidget):
                 # the profile was never saved, so the file must go back too.
                 self.right_panel.revert_strata_config_file()
         self.unload_model()
+        # Stop the control endpoint before the window goes away, so a waiting HTTP request
+        # gets a refused connection instead of hanging on a GUI that no longer exists.
+        srv = getattr(self, 'control_server', None)
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+            self.control_server = None
         event.accept()
 
     def get_server_address_from_command(self):
@@ -1102,7 +1139,15 @@ class MainWindow(QWidget):
         port = params_dict.get('--port', '8080')
         return host, port
 
-    def load_model(self):
+    def load_model(self, port_override=None, control=False):
+        # port_override rewrites --port for THIS launch only; the editor and the saved entry
+        # are untouched. The control endpoint uses it to put an entry registered on 8090/8091
+        # onto the session's hot-swap port 8081.
+        # control=True means the load was driven by the control endpoint (a model swap):
+        # unattended, so no browser popup, no web UI, and no modal dialog — a dialog would
+        # hang the GUI thread and the waiting HTTP request forever.
+        self._control_suppress_browser = bool(control)
+        self._control_abort_reason = ""
         self.wizard_last_loaded_vram = None  # Reset VRAM snapshot
         self.left_panel.show_output_view()
         # Reset counters for resource guard
@@ -1111,13 +1156,26 @@ class MainWindow(QWidget):
 
         # Use per-model directory if set, otherwise fall back to global
         effective_dir = self.right_panel.get_llamacpp_dir() or self.llamacpp_dir
-        if not effective_dir: QMessageBox.warning(self, "Warning", "Set the Llama.cpp directory first."); return
+        if not effective_dir: self._load_abort(control, "Warning", "Set the Llama.cpp directory first."); return
         params_from_editor = self.right_panel.get_parameters()
         is_ninfer = is_ninfer_params(params_from_editor)
         is_strata = is_strata_params(params_from_editor)
         args_list = self.command_builder.build_args(params_from_editor, is_ninfer=is_ninfer,
                                                     is_strata=is_strata)
-        if not args_list: QMessageBox.warning(self, "Warning", "Command is empty."); return
+        if not args_list: self._load_abort(control, "Warning", "Command is empty."); return
+
+        if control:
+            # A swap never opens a browser tab; --open is the Strata popup flag.
+            args_list = [a for a in args_list if a != '--open']
+        if port_override:
+            replaced = False
+            for i, a in enumerate(args_list):
+                if a == '--port' and i + 1 < len(args_list):
+                    args_list[i + 1] = str(port_override)
+                    replaced = True
+                    break
+            if not replaced:
+                args_list.extend(['--port', str(port_override)])
 
         # Only auto-append --no-webui for Llama.cpp models (NInfer and Strata don't support it;
         # Strata's web app is always on, --open controls the browser popup instead)
@@ -1127,6 +1185,8 @@ class MainWindow(QWidget):
                     args_list.remove('--no-webui')
             elif '--no-webui' not in args_list:
                 args_list.append('--no-webui')
+        if control and not is_ninfer and not is_strata and '--no-webui' not in args_list:
+            args_list.append('--no-webui')
 
         # --- Strata preflight (mirrors the run-iq3_s*.bat scripts) ---
         strata_port = None
@@ -1134,17 +1194,16 @@ class MainWindow(QWidget):
             params_dict = {p.key: p.value for p in params_from_editor}
             config_path = params_dict.get('--config') or ''
             try:
-                strata_port = int(params_dict.get('--port') or 8081)
+                strata_port = int(port_override or params_dict.get('--port') or 8081)
             except ValueError:
                 strata_port = 8081
             # Port conflict guard: the wrapper auto-restarts its engine, so a second
             # instance against a busy port leaves traces — refuse to start instead.
             if port_in_use(strata_port):
-                QMessageBox.warning(
-                    self, "Port Already in Use",
-                    f"Something is already listening on port {strata_port}.\n\n"
-                    "Strata (or another server) is probably still running — stop it first "
-                    "(the launcher's Stop button does a full Strata stop), then try again.")
+                self._load_abort(control, "Port Already in Use",
+                                 f"Something is already listening on port {strata_port}.\n\n"
+                                 "Strata (or another server) is probably still running — stop it first "
+                                 "(the launcher's Stop button does a full Strata stop), then try again.")
                 return
             # Greedy profile: the greedy JSON is normally generated from the live
             # config by make-greedy-config.py (sits next to the config). The config
@@ -1153,8 +1212,8 @@ class MainWindow(QWidget):
             if 'greedy' in os.path.basename(config_path).lower() and not os.path.exists(config_path):
                 ok, msg = regenerate_greedy_config(args_list[0], config_path)
                 if not ok:
-                    QMessageBox.critical(self, "Strata Launch Aborted",
-                                         f"Greedy config file is missing and could not be regenerated:\n\n{msg}")
+                    self._load_abort(control, "Strata Launch Aborted",
+                                     f"Greedy config file is missing and could not be regenerated:\n\n{msg}")
                     return
                 self._pending_strata_note = ("[STRATA] Greedy config missing - regenerated from live: "
                                              + (msg.splitlines()[-1] if msg else config_path))
@@ -1166,8 +1225,8 @@ class MainWindow(QWidget):
             if self.right_panel.strata_config_is_dirty():
                 ok, err = self._write_strata_config_for_launch()
                 if not ok:
-                    QMessageBox.critical(self, "Strata Launch Aborted",
-                                         f"Could not write the unsaved config changes to the config file:\n\n{err}")
+                    self._load_abort(control, "Strata Launch Aborted",
+                                     f"Could not write the unsaved config changes to the config file:\n\n{err}")
                     return
                 note = ("[STRATA] Unsaved config edits written to "
                         + str(self.right_panel.strata_config_path())
@@ -1465,7 +1524,7 @@ class MainWindow(QWidget):
             elif self.wizard_is_benchmarking and self.wizard_current_is_viability_check != "kv_probe":
                 self.log_diagnostic("[DIAGNOSTICS] Calling _continue_wizard_benchmark().")
                 self._continue_wizard_benchmark()
-            elif self.left_panel.open_on_load_checkbox.isChecked():
+            elif not self._control_suppress_browser and self.left_panel.open_on_load_checkbox.isChecked():
                 try:
                     host, port = self.get_server_address_from_command()
                     url_to_open = f'http://{host}:{port}/'
@@ -1524,6 +1583,165 @@ class MainWindow(QWidget):
                     "Run STOP-STRATA.bat in the Strata folder to clear it.")
             self._loaded_is_strata = False
             self._loaded_port = None
+
+    # --- local control endpoint (see core/control_server.py) -------------------
+    # Every slot runs on the GUI thread and must answer with control_bridge.set_result().
+    # None of them may open a modal dialog: a dialog blocks the GUI thread and hangs the
+    # waiting HTTP request, which is exactly what a headless swap cannot recover from.
+
+    def _load_abort(self, control, title, message):
+        """Abort a load. For the user this is a modal dialog; for a control-driven swap it
+        is a log line plus a reason the HTTP response can carry — a dialog would hang the
+        GUI thread and the waiting request forever."""
+        if control:
+            self._control_abort_reason = message
+            self.left_panel.append_output(f"[CONTROL] Load aborted: {message}")
+        else:
+            QMessageBox.warning(self, title, message)
+
+    def _control_port(self):
+        import configparser
+        try:
+            cp = configparser.ConfigParser()
+            if os.path.exists(self.config_file):
+                cp.read(self.config_file)
+            raw = cp.get('Control', 'port', fallback='')
+            return int(raw) if raw else DEFAULT_CONTROL_PORT
+        except Exception:
+            return DEFAULT_CONTROL_PORT
+
+    # Web-UI choices live in their own file, not config.ini: ConfigManager.save_config
+    # rewrites config.ini from scratch, so anything stored there would be wiped.
+    def _ui_options_path(self):
+        return os.path.join(os.path.dirname(os.path.abspath(self.config_file)), 'ui_options.json')
+
+    def _load_ui_options(self):
+        import json
+        try:
+            path = self._ui_options_path()
+            if not os.path.exists(path):
+                return
+            with open(path, 'r', encoding='utf-8') as f:
+                opts = json.load(f)
+            self.left_panel.webui_checkbox.setChecked(bool(opts.get('enable_webui', False)))
+            self.left_panel.open_on_load_checkbox.setChecked(bool(opts.get('auto_open_webui', False)))
+        except Exception:
+            pass
+
+    def _save_ui_option(self, key, value):
+        import json
+        try:
+            path = self._ui_options_path()
+            opts = {}
+            if os.path.exists(path):
+                with open(path, 'r', encoding='utf-8') as f:
+                    opts = json.load(f)
+            opts[key] = bool(value)
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(opts, f, indent=2)
+        except Exception:
+            pass
+
+    def _ctl_status(self):
+        payload = {"ok": True, "status": "unloaded", "entry": "", "port": None, "pid": 0,
+                   "entries": [], "lastLog": []}
+        try:
+            dd = self.left_panel.model_dropdown
+            payload["entries"] = [dd.itemText(i) for i in range(dd.count())]
+            payload["entry"] = dd.currentText()
+            if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+                payload["pid"] = int(self.process.processId())
+                payload["port"] = self._loaded_port
+                payload["status"] = "loading"
+                if payload["port"] is None:
+                    # llama.cpp loads do not track _loaded_port; fall back to the editor's
+                    # --port so a llama entry loaded via the control endpoint can report
+                    # "loaded" too.
+                    try:
+                        _, p = self.get_server_address_from_command()
+                        payload["port"] = int(p)
+                    except Exception:
+                        pass
+                if payload["port"] and port_in_use(int(payload["port"])):
+                    payload["status"] = "loaded"
+            try:
+                payload["lastLog"] = self.left_panel.output_viewer.toPlainText().splitlines()[-20:]
+            except Exception:
+                payload["lastLog"] = []
+        except Exception as exc:
+            payload = {"ok": False, "error": str(exc)}
+        self.control_bridge.set_result(payload)
+
+    def _ctl_stop(self):
+        try:
+            self.unload_model()
+            self.control_bridge.set_result({"ok": True, "status": "unloaded"})
+        except Exception as exc:
+            self.control_bridge.set_result({"ok": False, "error": str(exc)})
+
+    def _free_port(self, port):
+        """Kill whatever listens on `port` when the launcher does not own it.
+
+        A swap driven from the CLI (Swap-Model.ps1) starts the incumbent outside this window,
+        so self.process is None and unload_model() would free nothing. The launcher runs
+        elevated, so it can kill a process it did not spawn; this is the only way a
+        launcher-owned swap can take over a script-owned engine.
+        """
+        if not port or not port_in_use(int(port)):
+            return True
+        pids = set()
+        try:
+            out = subprocess.run(['netstat', '-ano', '-p', 'tcp'], capture_output=True,
+                                 text=True, timeout=10).stdout
+        except Exception:
+            return False
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[0].upper() == 'TCP' and parts[3].upper() == 'LISTENING':
+                if parts[1].rsplit(':', 1)[-1] == str(port):
+                    try:
+                        pids.add(int(parts[4]))
+                    except ValueError:
+                        pass
+        for pid in pids:
+            kill_process_tree(pid)
+        deadline = time.time() + 30
+        while port_in_use(int(port)) and time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.5)
+        return not port_in_use(int(port))
+
+    def _ctl_start(self, entry, port):
+        try:
+            dd = self.left_panel.model_dropdown
+            index = dd.findText(entry)
+            if index < 0:
+                return self.control_bridge.set_result({
+                    "ok": False, "error": f"no entry named '{entry}'",
+                    "entries": [dd.itemText(i) for i in range(dd.count())]})
+            # A control-driven swap never edits parameters, but the user might have. Refuse
+            # rather than silently discarding their work.
+            if self.is_dirty:
+                return self.control_bridge.set_result({
+                    "ok": False, "error": "the parameter editor has unsaved changes — save or reset them in the launcher first"})
+            # Free the port first: load_model() raises a modal dialog on a busy port, and a
+            # dialog on the GUI thread would hang this request forever.
+            if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+                self.unload_model()
+            if port and not self._free_port(port):
+                return self.control_bridge.set_result({
+                    "ok": False, "error": f"port {port} is still busy after stopping the previous engine"})
+            dd.setCurrentIndex(index)   # fires model_selected, which loads the params into the editor
+            self.load_model(port_override=port or None, control=True)
+            running = self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning
+            payload = {
+                "ok": running, "status": "loading" if running else "unloaded",
+                "entry": entry, "port": port or self._loaded_port}
+            if not running and self._control_abort_reason:
+                payload["error"] = self._control_abort_reason
+            self.control_bridge.set_result(payload)
+        except Exception as exc:
+            self.control_bridge.set_result({"ok": False, "error": str(exc)})
 
     def start_tuning_wizard(self):
         self.left_panel.show_output_view();
