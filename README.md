@@ -279,7 +279,7 @@ You can create your own model_file.txt from scratch or save the model_file_examp
 
 ##   Change Log
 
-*   12/03/2026 -
+*   12/03/2026 - So I wanted my harness to able to swap models(deepseek->qwen fn -> deepseek..etc) so I had the following added.
     *   **Local control endpoint — model swaps through the launcher** — the launcher now listens on `http://127.0.0.1:8765` so `Swap-Model.ps1` (and other local tools) can drive start/stop *inside* the launcher: the engine stays a child of the launcher and the GUI shows the real load log, status colour and tokens/s instead of a detached cmd window.
         *   `POST /start {"entry": "<profile>", "port": <port>}` selects the profile, frees the port and loads it; `port` rewrites `--port` for this launch only, the saved entry is untouched. `POST /stop` runs the launcher's full stop. `GET /status` / `GET /entries` report status, loaded entry, port, PID and the profile list.
         *   **Web UI stays off for swaps** — `Enable Web UI` / `Auto-Open Web UI` now default off and are persisted (`ui_options.json`); a control-driven load forces `--no-webui` (llama.cpp), strips `--open` (Strata) and never opens a browser.
