@@ -32,11 +32,7 @@ env:MTMD_BACKEND_DEVICE=cuda1
 NInfer-qwen3_8_27b_no_vision_155k
 ninfer-serve.exe D:/backup_models/llm/qwen3_8_27b.ninfer --host 127.0.0.1 --port 8080 --max-context 155000 --kv-dtype int8 --lm-head-draft --no-cuda-graph --default-max-tokens 32768 --max-concurrency 2 --pending-timeout-ms 600000 --max-pending-requests 16 --prefill-chunk 1024 --spec mtp --draft-tokens 3 --request-log-jsonl D:/llamacpp/ninfer_novision_req.jsonl --model-id "qwen3.8-27b No Vision" --preserve-thinking
 
-Muse-Glimmer-30B-UD-Q5_K_XL_ 110K_F16_KV
-llama-server.exe -m D:/backup_models/llm/Muse/Muse-Glimmer-30B-UD-Q5_K_XL.gguf --jinja --temp 1 --top-k 64 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-dflash,ngram-simple -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none -c 111000 --spec-default --chat-template-kwargs "{\"preserve_thinking\": true}" --mmproj D:/backup_models/llm/Muse/mmproj-kquant.gguf --spec-draft-model D:\backup_models\llm\Muse\dflash-kquant.gguf --spec-draft-n-max 15 -ctk f16 -ctv f16
 
-Muse-Glimmer-30B-UD-Q6_K_XL_ 131K_F16_KV
-llama-server.exe -m D:/backup_models/llm/Muse/Muse-Glimmer-30B-UD-Q6_K_XL.gguf --jinja --temp 1 --top-k 64 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-dflash,ngram-simple -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode layer -c 131000 --spec-default --chat-template-kwargs "{\"preserve_thinking\": true}" --mmproj D:/backup_models/llm/Muse/mmproj-kquant.gguf --spec-draft-model D:\backup_models\llm\Muse\dflash-kquant.gguf --spec-draft-n-max 15 -ts 0.850,0.150
 
 Qwen3.8-27B-UD-Q5_K_XL
 llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-UD-Q5_K_XL_OLD.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on -mg 0 --split-mode none --spec-draft-n-max 3 -c 100000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95 --load-mode none --port 8080
@@ -59,38 +55,66 @@ Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp
 llama-server.exe -m D:/backup_models/llm/Qwen3_8/GSQ-RCO/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on -mg 0 --split-mode none --spec-draft-n-max 3 -c 165000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk f16 -ctv f16 --mmproj D:/backup_models/llm/Qwen3_8/GSQ-RCO/mmproj-Qwen3.8-27B-BF16.gguf --top_p 0.95 --load-mode none
 env:MTMD_BACKEND_DEVICE=cuda1
 
-Swift-Qwen3.8-27B-Q5_K_M
-llama-server.exe -m D:/backup_models/llm/Qwen3_8/Swift-Qwen3.8-27B-Q5_K_M.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on -mg 0 --split-mode none --spec-draft-n-max 3 -c 100000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95 --load-mode mmap
-env:MTMD_BACKEND_DEVICE=cuda1
 
 Qwen3.8-27B-UD-Q5_K_XL_Ampere
 llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-UD-Q5_K_XL_OLD.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on -mg 0 --split-mode none --spec-draft-n-max 3 -c 90000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95 --load-mode mmap --cache-prompt --cache-ram 8192 --ctx-checkpoints 24 --checkpoint-min-step 10240 --spec-draft-p-min 0 --spec-draft-vocab-map D:\llamacpp\Release\atx_65536.txt
 env:MTMD_BACKEND_DEVICE=cuda1
 
 Strata-Qwen3-IQ3_S
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s.json --port 8081
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 
 Strata-Qwen3-IQ3_S-Greedy
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s_greedy.json --port 8081
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s_greedy.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 
 Strata-Qwen3.8-Flash-Next-UD-Q4_K_XL
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl.json --port 8081
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen3.8-Flash-Next-UD-Q6_K_XL
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q6_k_xl.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 
 Strata-Qwen3.8-Flash-Next-UD-Q4_K_XL-Greedy
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl_greedy.json --port 8081
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl_greedy.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 
 Strata-Qwen3-IQ3_S-Speedy
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s_speedy.json --port 8081
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-iq3_s_speedy.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 
 Strata-Qwen3.8-Flash-Next-UD-Q4_K_XL-Speedy
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl_speedy.json --port 8081
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-unsloth-ud-q4_k_xl_speedy.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
 
-Strata-DeepSeek-V4.1-Flash-IST-DAS-2.00bpw
-D:\llamacpp\strata-qwen-iq3s-m6b2\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-deepseek-v4.1-flash-ist-das-2.00bpw.json --port 8081
+
+Delta-DeepSeek-V4.1-Flash-GSQ-RCO-IQ2_XXS
+D:\Delta\.venv\Scripts\python.exe D:\Delta\launcher\serve\server.py --engine strata --config D:\Delta\ds41-mimic-launcher.json --port 8090
+llamacppdir: D:/Delta
+Delta-DeepSeek-UD-IQ2_XXS
+D:\Delta\.venv\Scripts\python.exe D:\Delta\launcher\serve\server.py --engine strata --config D:\Delta\ds41-ud-iq2xxs.json --port 8081
+llamacppdir: D:/Delta
+Delta-DeepSeek-GSQ-UDEngram
+D:\Delta\.venv\Scripts\python.exe D:\Delta\launcher\serve\server.py --engine strata --config D:\Delta\ds41-gsq-udengram.json --port 8090
+llamacppdir: D:/Delta
+
+Strata-Qwen3.8-Flash-Next-Gyro-M
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-gyro_m.json --port 8081
 llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+Strata-Qwen3.8-Flash-Next-Gyro-M-Greedy
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-gyro_m_greedy.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen3.8-Flash-Next-Gyro-M-Speedy
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\strata-gyro_m_speedy.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen4-35B-A3B-UD-Q6_K_XL
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\strata-qwen4-35b-a3b-ud-q6_k_xl.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
+Strata-Qwen4-35B-A3B-UD-Q4_K_XL
+D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\.venv\Scripts\python.exe D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\serve\server.py --engine strata --config D:\llamacpp\strata-qwen-iq3s-m6b2\terminal\strata-qwen4-35b-a3b-ud-q4_k_xl.json --port 8081
+llamacppdir: D:/llamacpp/strata-qwen-iq3s-m6b2
+
