@@ -292,7 +292,7 @@ Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HO
 
 ##   Change Log
 
-*   12/07/2026 -
+*   12/07/2026 - so in deepseek harness, I was tuning the new qwe4n 35b model but the launcher lacks the ability to restart and reload a profile that had been changed(from tuning..etc) so it asked me to do it myself(restart+reload) so I had this feature added so the harness can do it automatically.
     *   **Reload a model after editing its config** — `POST /reload` on the control endpoint restarts a loaded entry *only when its config file actually changed on disk* (fingerprinted at load time); unchanged → nothing is restarted, changed → stop + relaunch on the same port plus a structured `diff` of what moved. `Swap-Model.ps1 -Action Reload` wraps it in one command (resolve entry from the live port → reload → wait → verify the canonical id), no elevation and no scheduled task.
         *   The editor panel is refreshed from the file before relaunching, so the provisional launch write can never clobber the on-disk edit.
         *   `Status` now cross-checks the launcher's live `/status` instead of trusting a stale `swap-log.tsv` row, and prints `PROV-MISMATCH` when they disagree.
