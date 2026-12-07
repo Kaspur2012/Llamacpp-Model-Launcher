@@ -68,6 +68,10 @@ class ControlBridge(QObject):
 
 class _Handler(BaseHTTPRequestHandler):
     bridge = None
+    # One reload at a time, gated HERE (in the HTTP thread) so a second /reload can never
+    # emit a signal while the first request's FIFO answer is still pending. A busy answer
+    # therefore goes to its own request instead of being popped for the wrong one.
+    _reload_lock = threading.Lock()
 
     def _send(self, code, obj):
         body = json.dumps(obj).encode('utf-8')
@@ -129,7 +133,12 @@ class _Handler(BaseHTTPRequestHandler):
                 port = int(data.get('port') or 0)
             except (TypeError, ValueError):
                 return self._send(400, {"ok": False, "error": "port must be an integer"})
-            return self._dispatch(self.bridge.reload_requested, (entry, force, port), 180)
+            if not _Handler._reload_lock.acquire(blocking=False):
+                return self._send(409, {"ok": False, "error": "a reload is already in progress"})
+            try:
+                return self._dispatch(self.bridge.reload_requested, (entry, force, port), 180)
+            finally:
+                _Handler._reload_lock.release()
         return self._send(404, {"ok": False, "error": "unknown path %s" % path})
 
     def log_message(self, fmt, *args):

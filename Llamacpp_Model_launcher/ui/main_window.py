@@ -1633,13 +1633,16 @@ class MainWindow(QWidget):
         try:
             with open(path, 'rb') as f:
                 raw = f.read()
-            h = hashlib.sha256(raw).hexdigest()
-            snap = json.loads(raw.decode('utf-8-sig'))
-            if not isinstance(snap, dict):
-                snap = None
-            return path, h, snap
         except Exception:
             return path, '', None
+        h = hashlib.sha256(raw).hexdigest()
+        try:
+            snap = json.loads(raw.decode('utf-8-sig'))
+        except Exception:
+            snap = None
+        if not isinstance(snap, dict):
+            snap = None
+        return path, h, snap
 
     @staticmethod
     def _config_diff(old, new):
@@ -1654,10 +1657,14 @@ class MainWindow(QWidget):
             ov, nv = old.get(k, '<missing>'), new.get(k, '<missing>')
             if ov != nv:
                 diff[k] = {'old': ov, 'new': nv}
-        oa = old.get('args', [])
-        na = new.get('args', [])
-        oa = [str(t) for t in oa] if isinstance(oa, list) else []
-        na = [str(t) for t in na] if isinstance(na, list) else []
+        oa, na = old.get('args', []), new.get('args', [])
+        if not (isinstance(oa, list) and isinstance(na, list)):
+            # A type change (list <-> scalar/dict/None) is itself a change; do not hide it.
+            if oa != na:
+                diff['args'] = {'old': oa, 'new': na}
+            return diff
+        oa = [str(t) for t in oa]
+        na = [str(t) for t in na]
         # Multiset diff: duplicates and order both matter for a command line.
         oc, nc = Counter(oa), Counter(na)
         added = list((nc - oc).elements())
@@ -1695,12 +1702,19 @@ class MainWindow(QWidget):
             new_path, new_hash, new_snap = self._config_fingerprint(cfg)
             same_entry = (name == self._loaded_entry)
             if cfg and same_entry:
-                changed = bool(force) or (new_hash != self._loaded_config_hash) or (new_snap != self._loaded_config_snapshot)
+                # Snapshots only decide when BOTH parsed; the hash decides otherwise (a
+                # malformed-but-unchanged file must not look like a change).
+                snap_differs = (new_snap is not None and self._loaded_config_snapshot is not None
+                                and new_snap != self._loaded_config_snapshot)
+                changed = bool(force) or (new_hash != self._loaded_config_hash) or snap_differs
             elif cfg:
                 changed = True   # a different entry is always a fresh boot
             else:
                 changed = bool(force)   # no config file: only an explicit force reloads
-            target_port = int(port) if port else (self._loaded_port_override or 0)
+            try:
+                target_port = int(port) if port else (self._loaded_port_override or 0)
+            except (TypeError, ValueError):
+                target_port = self._loaded_port_override or 0
             diff = self._config_diff(self._loaded_config_snapshot, new_snap) if (changed and same_entry) else {}
             if not changed:
                 self.control_bridge.set_result({
@@ -1742,7 +1756,9 @@ class MainWindow(QWidget):
                     new_path, new_hash, new_snap
             payload = {"ok": running, "restarted": running, "changed": changed,
                        "entry": name, "port": target_port, "diff": diff}
-            if not running and self._control_abort_reason:
+            if not running and not self._control_abort_reason:
+                payload["error"] = "the engine did not start - read the launcher's output panel"
+            elif not running:
                 payload["error"] = self._control_abort_reason
             self.control_bridge.set_result(payload)
         except Exception as exc:
