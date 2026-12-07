@@ -279,6 +279,10 @@ You can create your own model_file.txt from scratch or save the model_file_examp
 
 ##   Change Log
 
+*   12/07/2026 -
+    *   **Reload a model after editing its config** — `POST /reload` on the control endpoint restarts a loaded entry *only when its config file actually changed on disk* (fingerprinted at load time); unchanged → nothing is restarted, changed → stop + relaunch on the same port plus a structured `diff` of what moved. `Swap-Model.ps1 -Action Reload` wraps it in one command (resolve entry from the live port → reload → wait → verify the canonical id), no elevation and no scheduled task.
+        *   The editor panel is refreshed from the file before relaunching, so the provisional launch write can never clobber the on-disk edit.
+        *   `Status` now cross-checks the launcher's live `/status` instead of trusting a stale `swap-log.tsv` row, and prints `PROV-MISMATCH` when they disagree.
 *   12/03/2026 - So I wanted my harness to able to swap models(deepseek->qwen fn -> deepseek..etc) so I had the following added.
     *   **Local control endpoint — model swaps through the launcher** — the launcher now listens on `http://127.0.0.1:8765` so `Swap-Model.ps1` (and other local tools) can drive start/stop *inside* the launcher: the engine stays a child of the launcher and the GUI shows the real load log, status colour and tokens/s instead of a detached cmd window.
         *   `POST /start {"entry": "<profile>", "port": <port>}` selects the profile, frees the port and loads it; `port` rewrites `--port` for this launch only, the saved entry is untouched. `POST /stop` runs the launcher's full stop. `GET /status` / `GET /entries` report status, loaded entry, port, PID and the profile list.

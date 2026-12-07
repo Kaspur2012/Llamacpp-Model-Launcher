@@ -122,3 +122,31 @@ The server output viewer is now bounded (~200 K characters, trimmed on a line bo
 - **New** `core/control_server.py` — loopback control endpoint: `ThreadingHTTPServer` on `127.0.0.1`, Host-header rebinding guard, daemon HTTP thread, `ControlBridge` Qt signal fan-out with FIFO answers
 - `main_window.py`: control slots (`_ctl_start` / `_ctl_stop` / `_ctl_status`), `load_model(port_override=…, control=…)`, `_load_abort`, persisted UI options via `ui_options.json`, control server shutdown on close
 - `left_panel.py`: `Enable Web UI` / `Auto-Open Web UI` default off
+
+## 2026-12-07 — Reload a model after editing its config 🔁
+
+### New Feature
+
+**`POST /reload` — restart an entry only when its config actually changed on disk.** An agent (or the user)
+edits a Strata JSON config; the running engine already read it, so nothing changes until restart. The
+control endpoint now closes that loop:
+
+- `POST /reload {"entry": "<name>", "force": <bool>, "port": <int>}` — with no entry it reloads whatever is
+  currently loaded. The launcher fingerprints the entry's `--config` at load time; on reload it re-reads the
+  file and compares. Unchanged → nothing is restarted. Changed → the engine is stopped and relaunched on the
+  same port, and the response carries a structured `diff` of what moved (top-level keys plus added/removed
+  `args` tokens).
+- The editor panel is refreshed from the file before relaunching, so the provisional launch write can never
+  clobber the on-disk edit the reload is meant to pick up.
+- `Swap-Model.ps1 -Action Reload` wraps it: resolve the entry from the live port, call `/reload`, wait for
+  readiness, and prove the session still lands on the canonical id — one command, no elevation, no
+  scheduled task, works from a default sandbox.
+
+### Fixes & Improvements
+
+- **Status no longer trusts a stale log.** A GUI/manual load writes no `swap-log.tsv` row, so `Status`'s
+  `ON NOW` (from the log) could contradict the live `ENGINE` model. Status now cross-checks the launcher's
+  live `/status` and prefers it, printing an explicit `PROV-MISMATCH` line when the two disagree.
+- **Reload never dead-ends on elevation.** With the launcher unreachable, `Reload` fails with a message
+  naming the exact privileged fallback (`-Action SelfSwap -Entry <name> -ViaHelper`) instead of a raw
+  `ELEVATION-DENIED` / named-pipe error.

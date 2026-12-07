@@ -7,6 +7,8 @@ import subprocess
 import time
 import webbrowser
 import re
+import hashlib
+import json
 from PyQt6.QtWidgets import (QWidget, QHBoxLayout, QSplitter, QFileDialog,
                              QMessageBox, QCheckBox, QComboBox, QLineEdit, QApplication)
 from PyQt6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, QObject, QThread, pyqtSignal
@@ -51,6 +53,7 @@ class MainWindow(QWidget):
         # Strata bookkeeping: set at launch, used by the STOP-STRATA-equivalent unload
         self._loaded_is_strata = False
         self._loaded_port = None
+        self._loaded_entry = None
         self._pending_strata_note = ""
         # A swap driven by the control endpoint must never pop a browser window: it happens
         # unattended, dozens of times a day. Set by load_model(port_override=...), cleared by
@@ -156,6 +159,7 @@ class MainWindow(QWidget):
         self.control_bridge.start_requested.connect(self._ctl_start)
         self.control_bridge.stop_requested.connect(self._ctl_stop)
         self.control_bridge.status_requested.connect(self._ctl_status)
+        self.control_bridge.reload_requested.connect(self._ctl_reload)
         self.control_server, self.control_error = start_control_server(
             self.control_bridge, self._control_port())
         if self.control_server is None:
@@ -1295,6 +1299,21 @@ class MainWindow(QWidget):
         else:
             self._loaded_is_strata = False
             self._loaded_port = None
+        # What is ACTUALLY running, not what the dropdown is showing: the user can select a
+        # different entry while a model is loaded, and the control endpoint must not report
+        # that as the loaded one.
+        self._loaded_entry = self.left_panel.model_dropdown.currentText()
+        # Config fingerprint for the control endpoint's /reload: hash + parsed copy of the
+        # JSON config the engine will read, so a later reload can tell "edited on disk"
+        # from "nothing changed" instead of restarting blindly.
+        self._loaded_port_override = port_override
+        self._loaded_config_path = ''
+        self._loaded_config_hash = ''
+        self._loaded_config_snapshot = None
+        if is_strata:
+            cp = {p.key: p.value for p in params_from_editor}.get('--config') or ''
+            self._loaded_config_path, self._loaded_config_hash, self._loaded_config_snapshot = \
+                self._config_fingerprint(cp)
         # Set LOADING before start(): FailedToStart is delivered synchronously
         # inside start(), and the error handler must not be overwritten by a
         # later status change.
@@ -1583,6 +1602,9 @@ class MainWindow(QWidget):
                     "Run STOP-STRATA.bat in the Strata folder to clear it.")
             self._loaded_is_strata = False
             self._loaded_port = None
+        # Whatever was loaded is gone now; the control endpoint must stop reporting it as the
+        # running engine (it did, after every unload, until this line existed).
+        self._loaded_entry = None
 
     # --- local control endpoint (see core/control_server.py) -------------------
     # Every slot runs on the GUI thread and must answer with control_bridge.set_result().
@@ -1598,6 +1620,102 @@ class MainWindow(QWidget):
             self.left_panel.append_output(f"[CONTROL] Load aborted: {message}")
         else:
             QMessageBox.warning(self, title, message)
+
+    @staticmethod
+    def _config_fingerprint(path):
+        """(path, sha256, parsed dict) for a config file; ('', '', None) when missing/unreadable."""
+        if not path or not os.path.exists(path):
+            return '', '', None
+        try:
+            with open(path, 'rb') as f:
+                h = hashlib.sha256(f.read()).hexdigest()
+            with open(path, encoding='utf-8-sig') as f:
+                snap = json.load(f)
+            if not isinstance(snap, dict):
+                snap = None
+            return path, h, snap
+        except Exception:
+            return path, '', None
+
+    @staticmethod
+    def _config_diff(old, new):
+        """Top-level keys and engine args that moved between two parsed configs."""
+        diff = {}
+        old = old if isinstance(old, dict) else {}
+        new = new if isinstance(new, dict) else {}
+        for k in sorted(set(old) | set(new)):
+            if k == 'args':
+                continue
+            ov, nv = old.get(k, '<missing>'), new.get(k, '<missing>')
+            if ov != nv:
+                diff[k] = {'old': ov, 'new': nv}
+        oa, na = list(old.get('args', [])), list(new.get('args', []))
+        added = [t for t in na if t not in oa]
+        removed = [t for t in oa if t not in na]
+        if added or removed:
+            diff['args'] = {'added': added, 'removed': removed}
+        return diff
+
+    def _ctl_reload(self, entry, force, port=0):
+        """POST /reload: restart an entry only when its config actually changed on disk.
+
+        The agent edits the JSON on disk (not through the launcher), so the fingerprint
+        recorded at load time is compared against the file as it is NOW. Unchanged (and no
+        force) -> report and touch nothing. Changed (or force) -> stop, relaunch on the
+        same port, and report what moved.
+        """
+        try:
+            name = (entry or '').strip() or self._loaded_entry
+            if not name:
+                return self.control_bridge.set_result({"ok": False, "error": "nothing is loaded and no entry given"})
+            cmd = self.model_manager.models.get(name, '')
+            if not cmd:
+                return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the models file"})
+            params = {p.key: p.value for p in CommandBuilder.parse(cmd)}
+            cfg = params.get('--config') or ''
+            new_path, new_hash, new_snap = self._config_fingerprint(cfg)
+            same_entry = (name == self._loaded_entry)
+            if cfg and same_entry:
+                changed = bool(force) or (new_hash != self._loaded_config_hash) or (new_snap != self._loaded_config_snapshot)
+            elif cfg:
+                changed = True   # a different entry is always a fresh boot
+            else:
+                changed = bool(force)   # no config file: only an explicit force reloads
+            target_port = int(port) if port else (self._loaded_port_override or 0)
+            diff = self._config_diff(self._loaded_config_snapshot, new_snap) if (changed and same_entry) else {}
+            if not changed:
+                self.control_bridge.set_result({
+                    "ok": True, "restarted": False, "changed": False, "entry": name,
+                    "port": target_port, "message": "config on disk is unchanged - nothing restarted"})
+                return
+            # The agent edits the JSON on disk; the editor panel may still show the older
+            # content. Reload the panel FROM DISK first so the provisional launch write
+            # cannot clobber the edit the reload is supposed to pick up.
+            if cfg and os.path.exists(cfg):
+                panel = getattr(self.right_panel, 'strata_panel', None)
+                if panel is not None:
+                    panel.load(cfg)
+                    self.right_panel.clear_dirty_state()
+            if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+                self.unload_model()
+            dd = self.left_panel.model_dropdown
+            index = dd.findText(name)
+            if index < 0:
+                return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the dropdown"})
+            dd.setCurrentIndex(index)
+            self.load_model(port_override=target_port or None, control=True)
+            running = self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning
+            if running:
+                # Re-baseline the fingerprint so a follow-up no-op reload stays a no-op.
+                self._loaded_config_path, self._loaded_config_hash, self._loaded_config_snapshot = \
+                    new_path, new_hash, new_snap
+            payload = {"ok": running, "restarted": running, "changed": changed,
+                       "entry": name, "port": target_port, "diff": diff}
+            if not running and self._control_abort_reason:
+                payload["error"] = self._control_abort_reason
+            self.control_bridge.set_result(payload)
+        except Exception as exc:
+            self.control_bridge.set_result({"ok": False, "error": str(exc)})
 
     def _control_port(self):
         import configparser
@@ -1648,7 +1766,11 @@ class MainWindow(QWidget):
         try:
             dd = self.left_panel.model_dropdown
             payload["entries"] = [dd.itemText(i) for i in range(dd.count())]
-            payload["entry"] = dd.currentText()
+            # `entry` is what is RUNNING; `selected` is what the dropdown shows. They differ
+            # whenever the user browses entries while a model is loaded, and a caller that
+            # conflates them will believe the wrong engine is serving the port.
+            payload["entry"] = self._loaded_entry or ""
+            payload["selected"] = dd.currentText()
             if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
                 payload["pid"] = int(self.process.processId())
                 payload["port"] = self._loaded_port

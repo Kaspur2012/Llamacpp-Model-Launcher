@@ -36,6 +36,7 @@ class ControlBridge(QObject):
     start_requested = pyqtSignal(str, int)   # entry name, port override (0 = entry's own)
     stop_requested = pyqtSignal()
     status_requested = pyqtSignal()
+    reload_requested = pyqtSignal(str, bool, int)  # entry name, force, port (0 = keep)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -121,6 +122,14 @@ class _Handler(BaseHTTPRequestHandler):
             return self._dispatch(self.bridge.start_requested, (entry, port), 180)
         if path == '/stop':
             return self._dispatch(self.bridge.stop_requested, (), 180)
+        if path == '/reload':
+            entry = str(data.get('entry') or '').strip()
+            force = bool(data.get('force'))
+            try:
+                port = int(data.get('port') or 0)
+            except (TypeError, ValueError):
+                port = 0
+            return self._dispatch(self.bridge.reload_requested, (entry, force, port), 180)
         return self._send(404, {"ok": False, "error": "unknown path %s" % path})
 
     def log_message(self, fmt, *args):
