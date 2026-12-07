@@ -277,6 +277,19 @@ You can create your own model_file.txt from scratch or save the model_file_examp
 </details>
 
 
+##   Local Control Endpoint (automation / agents)
+
+While the launcher is running it listens on `http://127.0.0.1:8765` (loopback only, no elevation needed), so scripts and AI agents can drive it directly:
+
+*   `GET /status`, `GET /entries`, `POST /start`, `POST /stop` — the swap contract used by `Swap-Model.ps1 -ViaLauncher`.
+*   `POST /reload {"entry": "<name>", "force": false}` — restart an entry **only if its config JSON actually changed on disk**; unchanged returns `changed:false` and touches nothing, changed returns a structured `diff`. This is how an agent edits a Strata config and makes the running engine pick it up with one command:
+
+```powershell
+& 'D:\dsh\DSH_Improvements\model-orchestrator\Swap-Model.ps1' -Action Reload -Entry 'Strata-Qwen3-IQ3_S'
+```
+
+Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HOWTO.md`](docs/AGENT_RELOAD_HOWTO.md).
+
 ##   Change Log
 
 *   12/07/2026 -

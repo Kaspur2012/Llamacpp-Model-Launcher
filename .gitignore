@@ -22,5 +22,7 @@ Llamacpp_Model_launcher/ui/config.ini
 
 # PyInstaller
 build/
+build_new/
 dist/*.exe
+dist_new/
 *.spec
