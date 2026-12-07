@@ -128,7 +128,7 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 port = int(data.get('port') or 0)
             except (TypeError, ValueError):
-                port = 0
+                return self._send(400, {"ok": False, "error": "port must be an integer"})
             return self._dispatch(self.bridge.reload_requested, (entry, force, port), 180)
         return self._send(404, {"ok": False, "error": "unknown path %s" % path})
 

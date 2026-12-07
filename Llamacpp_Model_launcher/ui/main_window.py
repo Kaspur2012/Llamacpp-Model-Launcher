@@ -1623,14 +1623,18 @@ class MainWindow(QWidget):
 
     @staticmethod
     def _config_fingerprint(path):
-        """(path, sha256, parsed dict) for a config file; ('', '', None) when missing/unreadable."""
+        """(path, sha256, parsed dict) for a config file; ('', '', None) when missing/unreadable.
+
+        The bytes are read ONCE and both the hash and the parsed copy come from that same
+        read, so an editor saving between two reads cannot produce a hash/snapshot pair that
+        never corresponded to one file state."""
         if not path or not os.path.exists(path):
             return '', '', None
         try:
             with open(path, 'rb') as f:
-                h = hashlib.sha256(f.read()).hexdigest()
-            with open(path, encoding='utf-8-sig') as f:
-                snap = json.load(f)
+                raw = f.read()
+            h = hashlib.sha256(raw).hexdigest()
+            snap = json.loads(raw.decode('utf-8-sig'))
             if not isinstance(snap, dict):
                 snap = None
             return path, h, snap
@@ -1640,6 +1644,7 @@ class MainWindow(QWidget):
     @staticmethod
     def _config_diff(old, new):
         """Top-level keys and engine args that moved between two parsed configs."""
+        from collections import Counter
         diff = {}
         old = old if isinstance(old, dict) else {}
         new = new if isinstance(new, dict) else {}
@@ -1649,11 +1654,18 @@ class MainWindow(QWidget):
             ov, nv = old.get(k, '<missing>'), new.get(k, '<missing>')
             if ov != nv:
                 diff[k] = {'old': ov, 'new': nv}
-        oa, na = list(old.get('args', [])), list(new.get('args', []))
-        added = [t for t in na if t not in oa]
-        removed = [t for t in oa if t not in na]
+        oa = old.get('args', [])
+        na = new.get('args', [])
+        oa = [str(t) for t in oa] if isinstance(oa, list) else []
+        na = [str(t) for t in na] if isinstance(na, list) else []
+        # Multiset diff: duplicates and order both matter for a command line.
+        oc, nc = Counter(oa), Counter(na)
+        added = list((nc - oc).elements())
+        removed = list((oc - nc).elements())
         if added or removed:
             diff['args'] = {'added': added, 'removed': removed}
+        elif oa != na:
+            diff['args'] = {'reordered': True}
         return diff
 
     def _ctl_reload(self, entry, force, port=0):
@@ -1665,12 +1677,19 @@ class MainWindow(QWidget):
         same port, and report what moved.
         """
         try:
+            if getattr(self, '_ctl_reload_busy', False):
+                return self.control_bridge.set_result({"ok": False, "error": "a reload is already in progress"})
+            self._ctl_reload_busy = True
             name = (entry or '').strip() or self._loaded_entry
             if not name:
                 return self.control_bridge.set_result({"ok": False, "error": "nothing is loaded and no entry given"})
             cmd = self.model_manager.models.get(name, '')
             if not cmd:
                 return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the models file"})
+            dd = self.left_panel.model_dropdown
+            index = dd.findText(name)
+            if index < 0:
+                return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the dropdown"})
             params = {p.key: p.value for p in CommandBuilder.parse(cmd)}
             cfg = params.get('--config') or ''
             new_path, new_hash, new_snap = self._config_fingerprint(cfg)
@@ -1688,6 +1707,11 @@ class MainWindow(QWidget):
                     "ok": True, "restarted": False, "changed": False, "entry": name,
                     "port": target_port, "message": "config on disk is unchanged - nothing restarted"})
                 return
+            # Preflight BEFORE stopping anything: the common reload failure is a dead
+            # server directory, and an abort after the stop would leave no engine at all.
+            pre_dir = self.right_panel.get_llamacpp_dir() or self.llamacpp_dir
+            if not pre_dir:
+                return self.control_bridge.set_result({"ok": False, "error": "Set the Llama.cpp directory first."})
             # The agent edits the JSON on disk; the editor panel may still show the older
             # content. Reload the panel FROM DISK first so the provisional launch write
             # cannot clobber the edit the reload is supposed to pick up.
@@ -1698,10 +1722,17 @@ class MainWindow(QWidget):
                     self.right_panel.clear_dirty_state()
             if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
                 self.unload_model()
-            dd = self.left_panel.model_dropdown
-            index = dd.findText(name)
-            if index < 0:
-                return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the dropdown"})
+                # unload_model() can be asynchronous (taskkill + finished signal). Starting
+                # the replacement before the old process is really gone races it for the port.
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    QApplication.processEvents()
+                    if self.process is None or self.process.state() == QProcess.ProcessState.NotRunning:
+                        break
+                    time.sleep(0.05)
+                if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+                    return self.control_bridge.set_result(
+                        {"ok": False, "error": "the previous engine did not stop; not starting a second one"})
             dd.setCurrentIndex(index)
             self.load_model(port_override=target_port or None, control=True)
             running = self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning
@@ -1716,6 +1747,8 @@ class MainWindow(QWidget):
             self.control_bridge.set_result(payload)
         except Exception as exc:
             self.control_bridge.set_result({"ok": False, "error": str(exc)})
+        finally:
+            self._ctl_reload_busy = False
 
     def _control_port(self):
         import configparser
