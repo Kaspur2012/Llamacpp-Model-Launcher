@@ -117,8 +117,14 @@ class ModelManager:
                 if ModelManager._is_command_line(next_line):
                     current_model_name = line
             elif is_env_line and current_model_name:
-                # Capture env vars line (line 3: env:KEY=value)
-                self._model_env_vars[current_model_name].append(line[4:].strip())  # strip 'env:' prefix
+                # Capture env vars line (env:KEY=value). A block may carry several env: lines; keep them ALL,
+                # grouped per occurrence of the name (its command line opened the occurrence), so a duplicated
+                # name's blocks never mix their env vars.
+                occ = max(len(grouped_models[current_model_name]) - 1, 0)
+                env_lists = self._model_env_vars[current_model_name]
+                while len(env_lists) <= occ:
+                    env_lists.append([])
+                env_lists[occ].append(line[4:].strip())  # strip 'env:' prefix
             elif is_dir_line and current_model_name:
                 # Capture llama.cpp directory line (llamacppdir: D:\path)
                 self._model_llamacppdirs[current_model_name].append(line[len('llamacppdir:'):].strip())
@@ -137,7 +143,7 @@ class ModelManager:
             dirs = self._model_llamacppdirs.get(name, [])
             if len(commands) == 1:
                 temp_models[name] = commands[0]
-                temp_env[name] = envs[0] if envs else ""
+                temp_env[name] = "\n".join(envs[0]) if envs else ""
                 temp_dirs[name] = dirs[0] if dirs else ""
             else:
                 # If a name has multiple commands, append a suffix so each
@@ -146,7 +152,7 @@ class ModelManager:
                 for i, cmd in enumerate(commands, 1):
                     display_name = f"{base_name} - Config {i}"
                     temp_models[display_name] = cmd
-                    temp_env[display_name] = envs[i - 1] if i - 1 < len(envs) else ""
+                    temp_env[display_name] = "\n".join(envs[i - 1]) if i - 1 < len(envs) else ""
                     temp_dirs[display_name] = dirs[i - 1] if i - 1 < len(dirs) else ""
 
         # Sort by name and store in an OrderedDict
@@ -207,6 +213,13 @@ class ModelManager:
         """Returns a copy of the current llama.cpp directory dict."""
         return dict(self.model_llamacppdirs)
 
+    @staticmethod
+    def _env_file_lines(env_vars_text):
+        """The env box text (one KEY=value per line) as registry lines: one 'env:KEY=value' line per variable.
+        Writing the box as a single f'env:{text}' line would put every variable after the first on a line
+        without the 'env:' prefix, which the loader then reads as a model name or command."""
+        return [f"env:{l.strip()}\n" for l in (env_vars_text or '').splitlines() if l.strip()]
+
     def save_model(self, old_name, new_name, new_command, is_new):
         """
         Saves a new or updated model configuration to the models file.
@@ -238,8 +251,7 @@ class ModelManager:
                         if f.read(1) != '\n':
                             f.write('\n')
                     f.write(f"\n{new_name}\n{new_command}\n")
-                    if env_vars_text:
-                        f.write(f"env:{env_vars_text}\n")
+                    f.writelines(ModelManager._env_file_lines(env_vars_text))
                     llamacppdir_text = getattr(self, 'llamacppdir_to_save', '')
                     if llamacppdir_text:
                         f.write(f"llamacppdir: {llamacppdir_text}\n")
@@ -269,36 +281,36 @@ class ModelManager:
                 else:
                     lines.insert(name_idx + 1, new_command + '\n')
 
-                # Locate this block's env:/llamacppdir: metadata lines (they follow
-                # the command line). A block may carry several env: lines; the first
-                # holds the value, any extras are cleared.
+                # Locate this block's env:/llamacppdir: metadata lines: every line right
+                # after the command that is one of them (a block may carry several env:
+                # lines, one variable each), up to the first line that is neither.
                 env_line_idxs = []
                 dir_line_idx = None
-                for offset in range(2, 5):
-                    j = name_idx + offset
-                    if j < len(lines):
-                        check = lines[j].strip().lower()
-                        if check.startswith('env:'):
-                            env_line_idxs.append(j)
-                        elif check.startswith('llamacppdir:'):
-                            dir_line_idx = j  # last one wins
+                j = name_idx + 2
+                while j < len(lines):
+                    check = lines[j].strip().lower()
+                    if check.startswith('env:'):
+                        env_line_idxs.append(j)
+                    elif check.startswith('llamacppdir:'):
+                        dir_line_idx = j  # last one wins
+                    else:
+                        break
+                    j += 1
 
                 base_idx = name_idx + 2
 
-                # Update or add env vars line
-                if env_vars_text:
-                    if env_line_idxs:
-                        lines[env_line_idxs[0]] = f"env:{env_vars_text}\n"
-                        for extra in env_line_idxs[1:]:
-                            lines[extra] = ''  # drop duplicate env lines
-                    else:
-                        lines.insert(base_idx, f"env:{env_vars_text}\n")
-                        base_idx += 1
-                        if dir_line_idx is not None:
-                            dir_line_idx += 1
-                elif env_line_idxs:
-                    for j in env_line_idxs:
-                        lines[j] = ''  # Clear env line(s)
+                # Update or add env vars: the box holds one KEY=value per line; the file
+                # gets one env: line per variable, in place of the block's old env: lines.
+                new_env_lines = ModelManager._env_file_lines(env_vars_text)
+                if env_line_idxs:
+                    lines[env_line_idxs[0]] = ''.join(new_env_lines)  # one list item may hold several lines
+                    for extra in env_line_idxs[1:]:
+                        lines[extra] = ''  # their content is now in the first slot
+                elif new_env_lines:
+                    lines.insert(base_idx, ''.join(new_env_lines))
+                    base_idx += 1
+                    if dir_line_idx is not None:
+                        dir_line_idx += 1
 
                 # Update or add llamacppdir line
                 if llamacppdir_text:
