@@ -2,7 +2,6 @@
 
 import os
 import platform
-import re
 import signal
 import subprocess
 
@@ -209,14 +208,59 @@ def process_image_name(pid) -> str:
         return ''
 
 
-def strata_full_stop(port, log=None, pump=None, timeout_s=20.0) -> bool:
-    """Replicate STOP-STRATA.bat after the wrapper's process tree was killed.
+STRATA_ENGINE_IMAGES = ('strata.exe', 'strata-vision.exe', 'strata', 'strata-vision')
 
-    The serve wrapper auto-restarts its engine (restart(tries=3)), so killing
-    only the engine leaves traces; the full stop sweeps any strata.exe /
-    strata-vision.exe leftovers and then waits for the port to stop listening,
-    killing holders that are clearly Strata/python processes and warning about
-    unrelated ones. Returns True once the port is free.
+
+def snapshot_process_tree(pid):
+    """{pid: create_time} for a process and all its descendants, taken BEFORE the tree
+    is killed, so a later cleanup can tell 'one of ours' from an unrelated process (and
+    from a new process that reused a PID). create_time is None when psutil is missing,
+    in which case only the root PID is known."""
+    tree = {}
+    try:
+        import psutil
+        root = psutil.Process(int(pid))
+        for p in [root] + root.children(recursive=True):
+            try:
+                tree[p.pid] = p.create_time()
+            except Exception:
+                pass
+    except Exception:
+        if pid:
+            tree[int(pid)] = None
+    return tree
+
+
+def _still_ours(pid, tree):
+    """True when pid is in the recorded tree and is still the same process."""
+    if pid not in tree:
+        return False
+    created = tree[pid]
+    try:
+        import psutil
+        p = psutil.Process(pid)
+        return created is None or abs(p.create_time() - created) < 0.01
+    except ImportError:
+        return True
+    except Exception:
+        return False
+
+
+def strata_full_stop(port, log=None, pump=None, timeout_s=20.0, known_pids=None) -> bool:
+    """Replicate STOP-STRATA.bat after the wrapper's process tree was killed, touching
+    only processes of THIS launch.
+
+    The serve wrapper auto-restarts its engine (restart(tries=3)), so killing the tree
+    once can leave traces. known_pids is the launched tree recorded before the kill
+    (see snapshot_process_tree). The full stop
+      1. kills recorded processes that are still alive, plus Strata engines whose
+         parent was one of them (an engine respawned after the snapshot);
+      2. waits for the port to stop listening, killing a holder only when it is a
+         recorded process or exactly a Strata engine image (strata.exe /
+         strata-vision.exe). Any other holder (an unrelated python, an unknown
+         process) is reported, never killed.
+    Strata instances of other launches (other ports) are left alone.
+    Returns True once the port is free.
 
     log/pump are optional callbacks: log(str) for progress lines, pump() to
     keep a GUI event loop responsive during the wait.
@@ -226,47 +270,43 @@ def strata_full_stop(port, log=None, pump=None, timeout_s=20.0) -> bool:
         log = lambda msg: None
     if pump is None:
         pump = lambda: None
+    tree = dict(known_pids or {})
 
-    # 1. Sweep Strata engine processes (leftovers from this or a previous run).
-    if IS_WINDOWS:
-        for image in ('strata.exe', 'strata-vision.exe'):
-            subprocess.run(f'taskkill /F /IM {image}', shell=True, capture_output=True,
-                           **get_subprocess_kwargs())
-    else:
-        for name in ('strata', 'strata-vision'):
-            subprocess.run(['pkill', '-9', '-x', name], capture_output=True)
-    time.sleep(2.0)
+    # 1. Leftovers of the recorded tree, and engines respawned by a recorded wrapper.
+    leftovers = [pid for pid in tree if _still_ours(pid, tree)]
+    try:
+        import psutil
+        for p in psutil.process_iter(['pid', 'ppid', 'name']):
+            name = (p.info.get('name') or '').lower()
+            if (name in STRATA_ENGINE_IMAGES and p.info.get('ppid') in tree
+                    and p.info['pid'] not in leftovers):
+                leftovers.append(p.info['pid'])
+    except Exception:
+        pass
+    for pid in leftovers:
+        log(f"[STRATA] Stopping leftover PID {pid} ({process_image_name(pid) or 'unknown'}) of this launch.")
+        kill_process_tree(pid)
+    if leftovers:
+        time.sleep(2.0)
     pump()
 
-    # 2. Wait for the port to free; kill Strata-ish holders, warn about others.
+    # 2. Wait for the port to free; kill our holders, warn about others.
     deadline = time.monotonic() + timeout_s
-    warned_unrelated = False
+    warned = set()
     while True:
         if not port_in_use(port):
             return True
         if time.monotonic() >= deadline:
             break
         for pid in _find_listening_pids(port):
-            name = ''
-            try:
-                import psutil
-                name = psutil.Process(pid).name()
-            except Exception:
-                try:
-                    if IS_WINDOWS:
-                        name = subprocess.run(
-                            f'tasklist /FI "PID eq {pid}" /NH', shell=True,
-                            capture_output=True, text=True,
-                            **get_subprocess_kwargs()).stdout.strip()
-                except Exception:
-                    pass
-            if not name or re.search(r'(?i)python|strata', name):
+            name = process_image_name(pid)
+            if _still_ours(pid, tree) or name in STRATA_ENGINE_IMAGES:
                 log(f"[STRATA] Port {port} still held by PID {pid} ({name or 'unknown'}) — killing it.")
                 kill_process_tree(pid)
-            elif not warned_unrelated:
-                log(f"[STRATA] WARNING: port {port} is held by an unrelated process "
-                    f"'{name}' (PID {pid}) — not killing it.")
-                warned_unrelated = True
+            elif pid not in warned:
+                log(f"[STRATA] WARNING: port {port} is held by PID {pid} ('{name or 'unknown'}'), "
+                    "which this launch did not start — not killing it.")
+                warned.add(pid)
         time.sleep(2.0)
         pump()
     return not port_in_use(port)
@@ -316,16 +356,66 @@ def regenerate_greedy_config(python_exe: str, config_path: str):
     return True, (proc.stdout or '').strip()
 
 
-def kill_process_tree(pid):
-    """Terminates a process and its children. Platform-specific implementation."""
+def kill_process_tree(pid, grace_s=5.0):
+    """Terminates a process and its children. Platform-specific implementation.
+
+    Windows: taskkill /F /T. macOS/Linux: SIGTERM to the whole tree (children first
+    found via psutil), wait up to grace_s, then SIGKILL whatever survived. Without
+    psutil: pkill -TERM -P <pid> for the direct children, then the parent, then SIGKILL.
+    """
     if IS_WINDOWS:
         subprocess.run(
-            f'taskkill /F /T /PID {pid}',
+            f'taskkill /F /T /PID {int(pid)}',
             shell=True, capture_output=True,
             creationflags=subprocess.CREATE_NO_WINDOW
         )
-    else:
+        return
+    import time
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if psutil is not None:
         try:
-            os.kill(pid, signal.SIGTERM)
+            parent = psutil.Process(int(pid))
+        except psutil.NoSuchProcess:
+            return
+        except Exception:
+            parent = None
+        if parent is not None:
+            try:
+                procs = parent.children(recursive=True) + [parent]
+            except psutil.NoSuchProcess:
+                procs = [parent]
+            for p in procs:
+                try:
+                    p.send_signal(signal.SIGTERM)
+                except psutil.NoSuchProcess:
+                    pass
+                except Exception:
+                    pass
+            _, alive = psutil.wait_procs(procs, timeout=grace_s)
+            for p in alive:
+                try:
+                    p.send_signal(signal.SIGKILL)
+                except Exception:
+                    pass
+            return
+    # Fallback without psutil
+    subprocess.run(['pkill', '-TERM', '-P', str(int(pid))], capture_output=True)
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline:
+        try:
+            os.kill(int(pid), 0)
         except ProcessLookupError:
-            pass
+            break
+        time.sleep(0.2)
+    subprocess.run(['pkill', '-KILL', '-P', str(int(pid))], capture_output=True)
+    try:
+        os.kill(int(pid), signal.SIGKILL)
+    except ProcessLookupError:
+        pass

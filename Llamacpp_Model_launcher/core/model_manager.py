@@ -101,6 +101,9 @@ class ModelManager:
         self._model_env_vars = defaultdict(list)
         self._model_llamacppdirs = defaultdict(list)
 
+        # True where a profile NAME may start: the top of the file, and after a profile's
+        # command/env:/llamacppdir: lines. False right after a name line (a command is due).
+        expecting_name = True
         for i, line in enumerate(lines):
             line = line.strip()
             if not line or line.startswith('-----'):
@@ -111,12 +114,24 @@ class ModelManager:
             is_env_line = line.lower().startswith('env:')
             is_dir_line = line.lower().startswith('llamacppdir:')
 
+            if is_command and expecting_name and not is_env_line and not is_dir_line:
+                # A name that looks like a path ("unsloth/Qwen3-8B", "X:...") is decided by
+                # POSITION: where a name may start, a line followed directly by a command is
+                # that command's name. Otherwise it stays an extra command of the current
+                # name ("Config N"), as before.
+                next_line = lines[i + 1].strip() if (i + 1 < len(lines)) else ""
+                if ModelManager._is_command_line(next_line):
+                    is_command = False
+
             if not is_command and not is_env_line and not is_dir_line:
                 # And the next line *is* a command
                 next_line = lines[i + 1].strip() if (i + 1 < len(lines)) else ""
                 if ModelManager._is_command_line(next_line):
                     current_model_name = line
-            elif is_env_line and current_model_name:
+                    expecting_name = False
+                continue
+            expecting_name = True
+            if is_env_line and current_model_name:
                 # Capture env vars line (env:KEY=value). A block may carry several env: lines; keep them ALL,
                 # grouped per occurrence of the name (its command line opened the occurrence), so a duplicated
                 # name's blocks never mix their env vars.

@@ -78,6 +78,14 @@ def _parse_args(args_str: str) -> list[str]:
     return tokens
 
 
+_NUMBER_RE = re.compile(r'^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$')
+
+
+def _is_flag(token: str) -> bool:
+    """A token starting with '-' is a flag unless it is a number (-1, -1.0, -.5, -1e-3)."""
+    return token.startswith('-') and not _NUMBER_RE.match(token)
+
+
 def _looks_like_path_start(token: str) -> bool:
     """True for tokens that look like the start of an absolute filesystem path
     (Windows drive letter, UNC, or POSIX absolute path)."""
@@ -169,16 +177,19 @@ class CommandBuilder:
 
         while i < len(tokens):
             token = tokens[i]
-            if token.startswith('-'):
-                # Check if the next token is a value or another flag
-                if (i + 1 < len(tokens)) and not tokens[i + 1].startswith('-'):
+            if _is_flag(token):
+                # Check if the next token is a value or another flag. A negative number
+                # ("--seed -1", "--yarn-ext-factor -1.0") is a value, not a flag.
+                if (i + 1 < len(tokens)) and not _is_flag(tokens[i + 1]):
                     parts.append(Parameter(token, tokens[i + 1]))
                     i += 2  # Consumed both key and value
                 else:
                     parts.append(Parameter(token, None))  # It's a flag
                     i += 1
             else:
-                # This case handles values that might not have been parsed correctly, ignore them
+                # An extra positional token (e.g. the scale in "--lora-scaled x.gguf 0.5").
+                # Keep it in place under an empty key; build_args() emits just the value.
+                parts.append(Parameter('', token))
                 i += 1
 
         return parts
@@ -230,6 +241,11 @@ class CommandBuilder:
             args_list.append(serve_script)
 
         for param in remaining_params:
+            if not param.key:
+                # Extra positional value (no flag of its own): emit the value only.
+                if param.value not in (None, ''):
+                    args_list.append(param.value)
+                continue
             args_list.append(param.key)
             if param.value is not None:
                 args_list.append(param.value)

@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 import webbrowser
 import re
@@ -26,6 +27,7 @@ from Llamacpp_Model_launcher.core.platform_utils import (IS_WINDOWS, IS_MACOS, g
                                                          is_strata_command, is_strata_params,
                                                          port_in_use, enable_large_page_privileges,
                                                          regenerate_greedy_config, strata_full_stop,
+                                                         snapshot_process_tree,
                                                          find_listening_pids, process_image_name)
 from Llamacpp_Model_launcher.core.strata_config import save_config
 from Llamacpp_Model_launcher.core.workers import ApiRequestWorker, StabilityRequestWorker
@@ -40,10 +42,29 @@ from .right_panel import RightPanel
 
 
 class MainWindow(QWidget):
+    @staticmethod
+    def _resolve_config_path():
+        """config.ini as an absolute path: the working directory's one when it exists
+        (the behaviour of every earlier build), else the one next to the EXE (or next to
+        run_app.py when not frozen); when neither exists, it is created next to the EXE."""
+        cwd_cfg = os.path.abspath('config.ini')
+        if os.path.exists(cwd_cfg):
+            return cwd_cfg
+        if getattr(sys, 'frozen', False):
+            app_dir = os.path.dirname(os.path.abspath(sys.executable))
+        else:
+            main_mod = sys.modules.get('__main__')
+            main_file = getattr(main_mod, '__file__', None)
+            app_dir = (os.path.dirname(os.path.abspath(main_file)) if main_file
+                       else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        return os.path.join(app_dir, 'config.ini')
+
     def __init__(self):
         super().__init__()
         self.process = None
-        self.config_file = 'config.ini'
+        # Resolved ONCE to an absolute path, so a later change of working directory can
+        # never switch config.ini (or ui_options.json, which lives beside it).
+        self.config_file = self._resolve_config_path()
         self.llamacpp_dir = ''
         self.models_file = ''
         self.is_editing_new_model = False
@@ -164,6 +185,7 @@ class MainWindow(QWidget):
         self.control_bridge.reload_requested.connect(self._ctl_reload)
         self.control_server, self.control_error = start_control_server(
             self.control_bridge, self._control_port())
+        self.log_diagnostic(f"[CONFIG] using {self.config_file}")
         if self.control_server is None:
             self.log_diagnostic(f"[CONTROL] not listening: {self.control_error}")
         else:
@@ -891,7 +913,12 @@ class MainWindow(QWidget):
         # save nothing so the two files never disagree.
         strata_note = ""
         if is_strata:
-            cfg = self.right_panel.get_strata_config()
+            try:
+                cfg = self.right_panel.get_strata_config()
+            except ValueError as e:  # strata_config.ConfigValueError: an edited JSON value is invalid
+                QMessageBox.critical(self, "Config Save Failed",
+                                     f"The Strata config has an invalid value:\n\n{e}\n\nNothing was saved.")
+                return False
             if cfg is not None:
                 cfg_path = self.right_panel.strata_config_path()
                 ok, err = save_config(cfg_path, cfg)
@@ -927,7 +954,10 @@ class MainWindow(QWidget):
         backup) so a launch starts from exactly what the editor shows — the
         same contract llama.cpp profiles have (launch from the editor, not
         from the saved file). Returns (ok, error_message)."""
-        cfg = self.right_panel.get_strata_config()
+        try:
+            cfg = self.right_panel.get_strata_config()
+        except ValueError as e:  # strata_config.ConfigValueError: an edited JSON value is invalid
+            return False, f"invalid value in the config editor: {e}"
         if cfg is None:
             return True, ""
         ok, err = save_config(self.right_panel.strata_config_path(), cfg)
@@ -1581,33 +1611,33 @@ class MainWindow(QWidget):
         self.stability_thread.start()
 
     def unload_model(self):
+        launched_tree = {}
         if self.process:
             state = self.process.state()
             pid = self.process.processId()
             self.log_diagnostic(f"[DIAGNOSTICS] Unload requested. Process state={state}, PID={pid}")
             if state != QProcess.ProcessState.NotRunning:
+                # Record the launched tree BEFORE killing it: the Strata full stop may
+                # then clean up only these processes, never unrelated ones.
+                launched_tree = snapshot_process_tree(pid)
                 if IS_WINDOWS:
                     self.log_diagnostic("[DIAGNOSTICS] Unloading model via taskkill.")
                     kill_process_tree(pid)
                 else:
-                    self.log_diagnostic(f"[DIAGNOSTICS] Unloading model via kill (PID {pid}).")
-                    import signal
-                    try:
-                        os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    self.log_diagnostic(f"[DIAGNOSTICS] Unloading model: SIGTERM to the process tree (PID {pid}), SIGKILL after 5 s.")
+                    kill_process_tree(pid)
                     self.process.kill()
                     self.process.waitForFinished(3000)
 
         # Full Strata stop (mirrors STOP-STRATA.bat): the serve wrapper auto-restarts
         # its engine, so killing the tree alone can leave strata.exe / strata-vision.exe
-        # behind holding port 8081 — sweep leftovers and wait for the port to free.
+        # behind holding the port — clean up THIS launch's leftovers and wait for the port.
         if getattr(self, '_loaded_is_strata', False):
             port = self._loaded_port or 8081
             self.left_panel.append_output(
-                f"[STRATA] Full stop: sweeping strata processes and waiting for port {port} to free...")
+                f"[STRATA] Full stop: cleaning up this launch's processes and waiting for port {port} to free...")
             ok = strata_full_stop(port, log=self.left_panel.append_output,
-                                  pump=QApplication.processEvents)
+                                  pump=QApplication.processEvents, known_pids=launched_tree)
             if ok:
                 self.left_panel.append_output(f"[STRATA] Port {port} is free — Strata fully stopped.")
             else:
@@ -1784,18 +1814,16 @@ class MainWindow(QWidget):
             self._ctl_reload_busy = False
 
     def _control_port(self):
-        import configparser
         try:
-            cp = configparser.ConfigParser()
-            if os.path.exists(self.config_file):
-                cp.read(self.config_file)
+            # interpolation=None (via ConfigManager): a '%' anywhere must not break this
+            cp = self.config_manager._read_existing()
             raw = cp.get('Control', 'port', fallback='')
             return int(raw) if raw else DEFAULT_CONTROL_PORT
         except Exception:
             return DEFAULT_CONTROL_PORT
 
-    # Web-UI choices live in their own file, not config.ini: ConfigManager.save_config
-    # rewrites config.ini from scratch, so anything stored there would be wiped.
+    # Web-UI choices live in their own file, not config.ini (older builds' save_config
+    # rewrote config.ini from scratch, wiping anything else stored there).
     def _ui_options_path(self):
         return os.path.join(os.path.dirname(os.path.abspath(self.config_file)), 'ui_options.json')
 
@@ -2118,14 +2146,18 @@ class MainWindow(QWidget):
         if hasattr(self, '_wizard_llamacpp_dir'): del self._wizard_llamacpp_dir
 
     def _update_editor_params(self, params_to_update):
-        current_params_list = self.right_panel.get_parameters()
-        params_dict = {p.key: p.value for p in current_params_list}
+        # Edit the list in place (not through a dict) so repeated flags and extra
+        # positional values (empty key) keep their order and are not collapsed.
+        updated_params_list = list(self.right_panel.get_parameters())
         for param, value in params_to_update.items():
             if value == 'REMOVE':
-                if param in params_dict: del params_dict[param]
+                updated_params_list = [p for p in updated_params_list if p.key != param]
+                continue
+            idx = next((i for i, p in enumerate(updated_params_list) if p.key == param), None)
+            if idx is None:
+                updated_params_list.append(Parameter(param, value))
             else:
-                params_dict[param] = value
-        updated_params_list = [Parameter(k, v) for k, v in params_dict.items()]
+                updated_params_list[idx] = Parameter(param, value)
         self.right_panel.populate(
             updated_params_list,
             self.right_panel.get_model_name(),

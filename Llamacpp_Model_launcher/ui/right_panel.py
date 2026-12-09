@@ -378,6 +378,8 @@ class RightPanel(QWidget):
             display_label = "Model Path (positional)"
         if getattr(self, '_is_strata_model', False) and param_key == 'Serve Script':
             display_label = "Serve Script (positional)"
+        if not param_key:
+            display_label = "(extra value)"  # positional value after the previous flag's value
 
         label_widget = QLabel(display_label)
         # Store the original key so get_parameters() can retrieve it
@@ -447,8 +449,10 @@ class RightPanel(QWidget):
         params = []
         for i in range(self.param_layout.rowCount()):
             label_widget = self.param_layout.itemAt(i, QFormLayout.ItemRole.LabelRole).widget()
-            # Use the stored original key (e.g. "-m") instead of display text (e.g. "Model Path (positional)")
-            param_key = label_widget.property("param_key") or label_widget.text()
+            # Use the stored original key (e.g. "-m") instead of display text (e.g. "Model Path (positional)").
+            # An empty key is real: it marks an extra positional value (see CommandBuilder.parse).
+            stored_key = label_widget.property("param_key")
+            param_key = stored_key if stored_key is not None else label_widget.text()
             field_widget = self.param_layout.itemAt(i, QFormLayout.ItemRole.FieldRole).widget()
             input_widget = self._find_param_input_widget(field_widget)
 
