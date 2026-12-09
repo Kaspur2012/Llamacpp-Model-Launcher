@@ -3,7 +3,7 @@
 
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
                              QComboBox, QCheckBox, QStackedWidget, QTextEdit)
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QTextCursor, QTextCharFormat
 from PyQt6.QtCore import pyqtSignal
 from .parameter_browser import ParameterBrowser
 from .summary_panel import SummaryPanel
@@ -254,7 +254,15 @@ class LeftPanel(QWidget):
         was_at_bottom = scrollbar.value() >= (scrollbar.maximum() - 20)
         old_value = scrollbar.value()
 
-        self.output_viewer.append(text)
+        # Insert as PLAIN text. QTextEdit.append() guesses "rich text" for anything that
+        # looks like markup, so engine logs with <think>, <tool_call> or <|im_start|>
+        # lost those tags (or broke the formatting of everything after them).
+        doc = self.output_viewer.document()
+        cursor = QTextCursor(doc)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        if not doc.isEmpty():
+            cursor.insertBlock()
+        cursor.insertText(text, QTextCharFormat())
         self._log_chars += len(text)
 
         if self._log_chars > self.MAX_LOG_CHARS:

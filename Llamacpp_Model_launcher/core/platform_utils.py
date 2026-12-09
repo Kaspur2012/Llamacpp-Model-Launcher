@@ -156,7 +156,7 @@ def _find_listening_pids(port):
     # Fallback without psutil: parse netstat -ano (Windows) / netstat -tlnp (POSIX)
     try:
         if IS_WINDOWS:
-            out = subprocess.run(f'netstat -ano -p tcp', capture_output=True, text=True,
+            out = subprocess.run(['netstat', '-ano', '-p', 'tcp'], capture_output=True, text=True,
                                  **get_subprocess_kwargs()).stdout
             for line in out.splitlines():
                 parts = line.split()
@@ -285,9 +285,9 @@ def strata_full_stop(port, log=None, pump=None, timeout_s=20.0, known_pids=None)
         pass
     for pid in leftovers:
         log(f"[STRATA] Stopping leftover PID {pid} ({process_image_name(pid) or 'unknown'}) of this launch.")
-        kill_process_tree(pid)
+        kill_process_tree(pid, create_time=tree.get(pid) if pid in tree else process_create_time(pid))
     if leftovers:
-        time.sleep(2.0)
+        _sleep_pumped(2.0, pump)
     pump()
 
     # 2. Wait for the port to free; kill our holders, warn about others.
@@ -299,17 +299,30 @@ def strata_full_stop(port, log=None, pump=None, timeout_s=20.0, known_pids=None)
         if time.monotonic() >= deadline:
             break
         for pid in _find_listening_pids(port):
+            created = process_create_time(pid)  # identity at the moment it was judged
             name = process_image_name(pid)
             if _still_ours(pid, tree) or name in STRATA_ENGINE_IMAGES:
                 log(f"[STRATA] Port {port} still held by PID {pid} ({name or 'unknown'}) — killing it.")
-                kill_process_tree(pid)
+                kill_process_tree(pid, create_time=created)
             elif pid not in warned:
                 log(f"[STRATA] WARNING: port {port} is held by PID {pid} ('{name or 'unknown'}'), "
                     "which this launch did not start — not killing it.")
                 warned.add(pid)
-        time.sleep(2.0)
-        pump()
+        _sleep_pumped(2.0, pump)
     return not port_in_use(port)
+
+
+def _sleep_pumped(seconds, pump, slice_s=0.1):
+    """Sleep in short slices, calling pump() after each, so a GUI caller stays responsive
+    during a multi-second wait (instead of freezing between pump() calls)."""
+    import time
+    end = time.monotonic() + seconds
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            break
+        time.sleep(min(slice_s, left))
+        pump()
 
 
 def regenerate_greedy_config(python_exe: str, config_path: str):
@@ -339,11 +352,10 @@ def regenerate_greedy_config(python_exe: str, config_path: str):
         except OSError:
             continue
     if chosen is None:
-        if len(scripts) == 1:
-            chosen = scripts[0]  # single legacy script: use it anyway
-        else:
-            return False, (f"No make-greedy-config*.py next to {config_path} "
-                           f"mentions {cfg_name}")
+        # No fallback to "the only script there": it may generate a DIFFERENT greedy
+        # config, and running it would leave this one missing (or overwrite another).
+        return False, (f"No make-greedy-config*.py next to {config_path} "
+                       f"mentions {cfg_name}")
     script = chosen
     try:
         proc = subprocess.run([python_exe, script], capture_output=True,
@@ -356,20 +368,51 @@ def regenerate_greedy_config(python_exe: str, config_path: str):
     return True, (proc.stdout or '').strip()
 
 
-def kill_process_tree(pid, grace_s=5.0):
+def process_create_time(pid):
+    """The process's start time (psutil), or None when it cannot be read. Pair it with
+    the PID when the kill happens later, so a PID reused by a new process is not hit."""
+    try:
+        import psutil
+        return psutil.Process(int(pid)).create_time()
+    except Exception:
+        return None
+
+
+def _same_process(pid, create_time):
+    """False when create_time is known and the PID now belongs to a different (or no)
+    process. True when it matches, or when it cannot be checked (no psutil)."""
+    if create_time is None:
+        return True
+    try:
+        import psutil
+    except ImportError:
+        return True
+    try:
+        return abs(psutil.Process(int(pid)).create_time() - create_time) < 0.01
+    except Exception:
+        return False
+
+
+def kill_process_tree(pid, grace_s=5.0, create_time=None):
     """Terminates a process and its children. Platform-specific implementation.
+
+    create_time (from process_create_time / snapshot_process_tree, taken when the
+    process was identified): when given, nothing is killed if the PID now belongs to
+    another process (PID reuse). Returns False in that case, True otherwise.
 
     Windows: taskkill /F /T. macOS/Linux: SIGTERM to the whole tree (children first
     found via psutil), wait up to grace_s, then SIGKILL whatever survived. Without
     psutil: pkill -TERM -P <pid> for the direct children, then the parent, then SIGKILL.
     """
+    if not _same_process(pid, create_time):
+        return False
     if IS_WINDOWS:
         subprocess.run(
-            f'taskkill /F /T /PID {int(pid)}',
-            shell=True, capture_output=True,
+            ['taskkill', '/F', '/T', '/PID', str(int(pid))],
+            capture_output=True,
             creationflags=subprocess.CREATE_NO_WINDOW
         )
-        return
+        return True
     import time
     try:
         import psutil

@@ -26,3 +26,8 @@ build_new/
 dist/*.exe
 dist_new/
 *.spec
+
+# Local helper scripts and debug bundles
+Others/
+debug-*.zip
+*.log

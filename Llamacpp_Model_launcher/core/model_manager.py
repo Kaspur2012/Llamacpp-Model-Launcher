@@ -185,6 +185,12 @@ class ModelManager:
         return self.models
 
     @staticmethod
+    def _display_base(name):
+        """'X - Config 2' -> 'X' (the name as written in the file); other names -> None."""
+        m = re.match(r'^(.*)\s+-\s+Config\s+\d+$', name or '')
+        return m.group(1).strip() if m else None
+
+    @staticmethod
     def _find_model_name_line(lines, name):
         """Find the index of the name line for a model in the raw file lines.
 
@@ -254,6 +260,12 @@ class ModelManager:
         # Prevent overwriting an existing model with a different name
         if new_name != old_name and new_name in self.models:
             return False, f"A model named '{new_name}' already exists."
+        # The file may already hold "X" several times (shown as "X - Config N"); one more
+        # "X" would silently become another Config entry, so refuse the base name too.
+        if new_name != old_name and new_name != self._display_base(old_name) and any(
+                self._display_base(n) == new_name for n in self.models if n != old_name):
+            return False, (f"'{new_name}' is already used in the models file "
+                           f"(listed as '{new_name} - Config N').")
 
         if is_new:
             env_vars_text = getattr(self, 'env_vars_to_save', '')

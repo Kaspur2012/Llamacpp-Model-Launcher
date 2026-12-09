@@ -1,5 +1,6 @@
 # ui/main_window.py
 
+import codecs
 import os
 import shlex
 import shutil
@@ -27,7 +28,7 @@ from Llamacpp_Model_launcher.core.platform_utils import (IS_WINDOWS, IS_MACOS, g
                                                          is_strata_command, is_strata_params,
                                                          port_in_use, enable_large_page_privileges,
                                                          regenerate_greedy_config, strata_full_stop,
-                                                         snapshot_process_tree,
+                                                         snapshot_process_tree, process_create_time,
                                                          find_listening_pids, process_image_name)
 from Llamacpp_Model_launcher.core.strata_config import save_config
 from Llamacpp_Model_launcher.core.workers import ApiRequestWorker, StabilityRequestWorker
@@ -266,7 +267,12 @@ class MainWindow(QWidget):
 
     def handle_stdout(self):
         try:
-            data = self.process.readAllStandardOutput().data().decode('utf-8', errors='ignore');
+            # Incremental decoder (one per launch): a UTF-8 character split across two reads
+            # is completed on the next read instead of being dropped.
+            decoder = getattr(self, '_stdout_decoder', None)
+            if decoder is None:
+                decoder = self._stdout_decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+            data = decoder.decode(self.process.readAllStandardOutput().data())
             if self.output_carry:
                 data = self.output_carry + data
                 self.output_carry = ""
@@ -1282,6 +1288,7 @@ class MainWindow(QWidget):
         self.left_panel.append_output(log_msg)
         print(f"\n[DIAGNOSTICS] LAUNCHING SERVER\n[DIAGNOSTICS] > {command_str}\n")
         self.process = QProcess()
+        self._stdout_decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.handle_stdout)
         self.process.finished.connect(self.process_finished)
@@ -1620,12 +1627,13 @@ class MainWindow(QWidget):
                 # Record the launched tree BEFORE killing it: the Strata full stop may
                 # then clean up only these processes, never unrelated ones.
                 launched_tree = snapshot_process_tree(pid)
+                created = launched_tree.get(pid)  # PID-reuse guard for the kill below
                 if IS_WINDOWS:
                     self.log_diagnostic("[DIAGNOSTICS] Unloading model via taskkill.")
-                    kill_process_tree(pid)
+                    kill_process_tree(pid, create_time=created)
                 else:
                     self.log_diagnostic(f"[DIAGNOSTICS] Unloading model: SIGTERM to the process tree (PID {pid}), SIGKILL after 5 s.")
-                    kill_process_tree(pid)
+                    kill_process_tree(pid, create_time=created)
                     self.process.kill()
                     self.process.waitForFinished(3000)
 
@@ -1940,11 +1948,13 @@ class MainWindow(QWidget):
             return False
         refused = []
         for pid in pids:
+            created = process_create_time(pid)  # identity at the moment it was judged
             name = process_image_name(pid)
             if name and name in allowed:
                 self.left_panel.append_output(
                     f"[CONTROL] Port {port} is held by {name} (PID {pid}) - stopping it for the swap.")
-                kill_process_tree(pid)
+                # create_time: never kill a different process that reused the PID meanwhile
+                kill_process_tree(pid, create_time=created)
             else:
                 refused.append(f"{name or 'unknown process'} (PID {pid})")
         if refused:
@@ -1954,8 +1964,10 @@ class MainWindow(QWidget):
             return False
         deadline = time.time() + 30
         while port_in_use(int(port)) and time.time() < deadline:
-            QApplication.processEvents()
-            time.sleep(0.5)
+            # Short slices keep the window responsive during the (up to 30 s) wait.
+            for _ in range(5):
+                QApplication.processEvents()
+                time.sleep(0.1)
         if port_in_use(int(port)):
             self._free_port_error = f"port {port} is still busy after stopping the previous engine"
             return False
