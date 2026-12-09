@@ -292,6 +292,14 @@ Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HO
 
 ##   Change Log
 
+*   12/09/2026 - while tuning the Qwen4 35B ATX profile I added a second env var (`LLAMA_PLE_RESIDENT=1`) and the engine never saw it; the launcher was only passing the first one.
+    *   **Fix: profiles with more than one `env:` line now get all of them** — only the first `env:` line of a profile reached the engine; every additional variable was silently dropped.
+        *   Root cause: `load_models()` kept just the first `env:` line of each block. Env lines are now grouped per profile (and per occurrence for duplicate names) and all applied, one `KEY=value` per line in the Environment Variables box.
+    *   **Fix: saving a profile with several env vars corrupted the models file** — `save_model()` wrote the whole box as a single `env:` line, so every variable after the first landed on a line without the `env:` prefix. New and edited profiles now get one `env:` line per variable, and editing replaces the profile's whole env group (it no longer looks only 3 lines past the command).
+    *   Release EXE is `run_app.exe` (rebuilt in `dist\`)
+
+    > 🤖 All changes implemented by Claude Code with Claude Opus 5.5
+
 *   12/07/2026 - so in deepseek harness, I was tuning the new qwe4n 35b model but the launcher lacks the ability to restart and reload a profile that had been changed(from tuning..etc) so it asked me to do it myself(restart+reload) so I had this feature added so the harness can do it automatically.
     *   **Reload a model after editing its config** — `POST /reload` on the control endpoint restarts a loaded entry *only when its config file actually changed on disk* (fingerprinted at load time); unchanged → nothing is restarted, changed → stop + relaunch on the same port plus a structured `diff` of what moved. `Swap-Model.ps1 -Action Reload` wraps it in one command (resolve entry from the live port → reload → wait → verify the canonical id), no elevation and no scheduled task.
         *   The editor panel is refreshed from the file before relaunching, so the provisional launch write can never clobber the on-disk edit.
