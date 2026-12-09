@@ -282,6 +282,7 @@ You can create your own model_file.txt from scratch or save the model_file_examp
 While the launcher is running it listens on `http://127.0.0.1:8765` (loopback only, no elevation needed), so scripts and AI agents can drive it directly:
 
 *   `GET /status`, `GET /entries`, `POST /start`, `POST /stop` — the swap contract used by `Swap-Model.ps1 -ViaLauncher`.
+*   **`POST` calls need a token**: send `X-Launcher-Token` with the contents of `%LOCALAPPDATA%\Llamacpp-Model-Launcher\control-token.txt` (rewritten at every launcher start; `Swap-Model.ps1` does this for you). Browser requests are refused. `GET /status` needs no token.
 *   `POST /reload {"entry": "<name>", "force": false}` — restart an entry **only if its config JSON actually changed on disk**; unchanged returns `changed:false` and touches nothing, changed returns a structured `diff`. This is how an agent edits a Strata config and makes the running engine pick it up with one command:
 
 ```powershell
@@ -292,6 +293,11 @@ Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HO
 
 ##   Change Log
 
+*   12/09/2026 - security audit of the local control endpoint (port 8765).
+    *   **Fix: web pages could drive the control endpoint** — a page open in the browser could send a no-CORS `POST /stop`, `/reload` or `/start` to `127.0.0.1:8765`. Every `POST` now needs the per-run token (`X-Launcher-Token`, file in `%LOCALAPPDATA%\Llamacpp-Model-Launcher\`), `Content-Type: application/json`, and requests with an `Origin` header are refused.
+    *   **Fix: `/start` with a port could kill any process** — freeing the port force-killed whatever listened on it. It now only stops model engines (executables from the models file, llama-server, ninfer-serve, strata, python) and refuses the swap otherwise. Ports must be 0 or 1024-65535.
+    *   **Fix: control answers could go to the wrong caller** — answers were matched to requests in arrival order, so a `/status` during a reload got the reload's answer (and vice versa), and one timeout shifted every later answer. Each request now carries an id; start/stop/reload are serialized; a refused second reload no longer clears the running reload's busy flag.
+    *   `Swap-Model.ps1` sends the token automatically and now reports the launcher's own error text on a refused call.
 *   12/09/2026 - while tuning the Qwen4 35B ATX profile I added a second env var (`LLAMA_PLE_RESIDENT=1`) and the engine never saw it; the launcher was only passing the first one.
     *   **Fix: profiles with more than one `env:` line now get all of them** — only the first `env:` line of a profile reached the engine; every additional variable was silently dropped.
         *   Root cause: `load_models()` kept just the first `env:` line of each block. Env lines are now grouped per profile (and per occurrence for duplicate names) and all applied, one `KEY=value` per line in the Environment Variables box.

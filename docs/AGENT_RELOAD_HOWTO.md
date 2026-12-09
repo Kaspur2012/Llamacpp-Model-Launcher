@@ -34,6 +34,14 @@ changed keys (`changed=args,port,…`).
 
 Base: `http://127.0.0.1:8765` (loopback only, Host-header guarded). JSON in/out.
 
+**Auth (2026-12-09 build onward):** every `POST` needs the header `X-Launcher-Token: <token>` and `Content-Type: application/json`. The launcher writes a new token at each start to `%LOCALAPPDATA%\Llamacpp-Model-Launcher\control-token.txt` (macOS/Linux: `~/.config/llamacpp-model-launcher/control-token.txt`, mode 0600). `GET /status` and `GET /entries` need no token. Any request with an `Origin` header (i.e. from a browser) is refused with 403. `POST /start` only frees a port held by a model engine (an executable from the models file, llama-server, ninfer-serve, strata, python); anything else on the port is left running and the swap is refused. Ports must be 0 or 1024-65535.
+
+```powershell
+$t = (Get-Content "$env:LOCALAPPDATA\Llamacpp-Model-Launcher\control-token.txt" -Raw).Trim()
+Invoke-RestMethod http://127.0.0.1:8765/reload -Method Post -Headers @{ 'X-Launcher-Token' = $t } `
+    -ContentType 'application/json' -Body '{"entry":"Strata-Qwen3-IQ3_S"}'
+```
+
 | Route | Body | Purpose |
 |---|---|---|
 | `POST /reload` | `{"entry": "<name>", "force": false, "port": 0}` | restart the loaded (or named) entry iff its config changed on disk; `port` overrides the relaunch port (0 = the port it was loaded on) |

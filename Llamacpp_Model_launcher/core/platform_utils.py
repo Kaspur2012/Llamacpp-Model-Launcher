@@ -180,6 +180,35 @@ def _find_listening_pids(port):
     return pids
 
 
+def find_listening_pids(port):
+    """Public alias: PIDs of processes LISTENing on the given TCP port (best effort)."""
+    return _find_listening_pids(port)
+
+
+def process_image_name(pid) -> str:
+    """Executable file name of a process (e.g. 'llama-server.exe'), lower-case; '' when
+    it cannot be read. psutil first, then tasklist (Windows) / ps (POSIX)."""
+    try:
+        import psutil
+        return (psutil.Process(int(pid)).name() or '').lower()
+    except Exception:
+        pass
+    try:
+        if IS_WINDOWS:
+            out = subprocess.run(['tasklist', '/FI', f'PID eq {int(pid)}', '/FO', 'CSV', '/NH'],
+                                 capture_output=True, text=True, timeout=10,
+                                 **get_subprocess_kwargs()).stdout.strip()
+            # "llama-server.exe","1234","Console","1","1,234 K"
+            if out.startswith('"'):
+                return out.split('","', 1)[0].strip('"').lower()
+            return ''
+        out = subprocess.run(['ps', '-p', str(int(pid)), '-o', 'comm='],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        return os.path.basename(out).lower()
+    except Exception:
+        return ''
+
+
 def strata_full_stop(port, log=None, pump=None, timeout_s=20.0) -> bool:
     """Replicate STOP-STRATA.bat after the wrapper's process tree was killed.
 

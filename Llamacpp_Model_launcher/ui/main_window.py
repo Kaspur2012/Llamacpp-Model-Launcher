@@ -25,7 +25,8 @@ from Llamacpp_Model_launcher.core.platform_utils import (IS_WINDOWS, IS_MACOS, g
                                                          is_ninfer_command, is_ninfer_params,
                                                          is_strata_command, is_strata_params,
                                                          port_in_use, enable_large_page_privileges,
-                                                         regenerate_greedy_config, strata_full_stop)
+                                                         regenerate_greedy_config, strata_full_stop,
+                                                         find_listening_pids, process_image_name)
 from Llamacpp_Model_launcher.core.strata_config import save_config
 from Llamacpp_Model_launcher.core.workers import ApiRequestWorker, StabilityRequestWorker
 from Llamacpp_Model_launcher.core.control_server import (
@@ -53,6 +54,7 @@ class MainWindow(QWidget):
         # Strata bookkeeping: set at launch, used by the STOP-STRATA-equivalent unload
         self._loaded_is_strata = False
         self._loaded_port = None
+        self._launched_port = None  # port the running engine was launched on (after any control override)
         self._loaded_entry = None
         self._pending_strata_note = ""
         # A swap driven by the control endpoint must never pop a browser window: it happens
@@ -1299,6 +1301,18 @@ class MainWindow(QWidget):
         else:
             self._loaded_is_strata = False
             self._loaded_port = None
+        # /status must report the port this launch really uses (after any control
+        # port_override), not the editor's --port, which can differ or default to 8080.
+        self._launched_port = None
+        for i, a in enumerate(args_list):
+            if a == '--port' and i + 1 < len(args_list):
+                try:
+                    self._launched_port = int(args_list[i + 1])
+                except ValueError:
+                    pass
+                break
+        if self._launched_port is None and not is_ninfer and not is_strata:
+            self._launched_port = 8080  # llama-server's default port
         # What is ACTUALLY running, not what the dropdown is showing: the user can select a
         # different entry while a model is loaded, and the control endpoint must not report
         # that as the loaded one.
@@ -1607,7 +1621,8 @@ class MainWindow(QWidget):
         self._loaded_entry = None
 
     # --- local control endpoint (see core/control_server.py) -------------------
-    # Every slot runs on the GUI thread and must answer with control_bridge.set_result().
+    # Every slot runs on the GUI thread and must answer with control_bridge.set_result(req_id, ...);
+    # req_id is the first signal argument and ties the answer to its own HTTP request.
     # None of them may open a modal dialog: a dialog blocks the GUI thread and hangs the
     # waiting HTTP request, which is exactly what a headless swap cannot recover from.
 
@@ -1675,7 +1690,7 @@ class MainWindow(QWidget):
             diff['args'] = {'reordered': True}
         return diff
 
-    def _ctl_reload(self, entry, force, port=0):
+    def _ctl_reload(self, req_id, entry, force, port=0):
         """POST /reload: restart an entry only when its config actually changed on disk.
 
         The agent edits the JSON on disk (not through the launcher), so the fingerprint
@@ -1683,20 +1698,22 @@ class MainWindow(QWidget):
         force) -> report and touch nothing. Changed (or force) -> stop, relaunch on the
         same port, and report what moved.
         """
+        # The busy check sits OUTSIDE the try/finally: a refused second reload must not
+        # clear the flag of the reload that is still running.
+        if getattr(self, '_ctl_reload_busy', False):
+            return self.control_bridge.set_result(req_id, {"ok": False, "error": "a reload is already in progress"})
+        self._ctl_reload_busy = True
         try:
-            if getattr(self, '_ctl_reload_busy', False):
-                return self.control_bridge.set_result({"ok": False, "error": "a reload is already in progress"})
-            self._ctl_reload_busy = True
             name = (entry or '').strip() or self._loaded_entry
             if not name:
-                return self.control_bridge.set_result({"ok": False, "error": "nothing is loaded and no entry given"})
+                return self.control_bridge.set_result(req_id, {"ok": False, "error": "nothing is loaded and no entry given"})
             cmd = self.model_manager.models.get(name, '')
             if not cmd:
-                return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the models file"})
+                return self.control_bridge.set_result(req_id, {"ok": False, "error": f"entry '{name}' is not in the models file"})
             dd = self.left_panel.model_dropdown
             index = dd.findText(name)
             if index < 0:
-                return self.control_bridge.set_result({"ok": False, "error": f"entry '{name}' is not in the dropdown"})
+                return self.control_bridge.set_result(req_id, {"ok": False, "error": f"entry '{name}' is not in the dropdown"})
             params = {p.key: p.value for p in CommandBuilder.parse(cmd)}
             cfg = params.get('--config') or ''
             new_path, new_hash, new_snap = self._config_fingerprint(cfg)
@@ -1717,7 +1734,7 @@ class MainWindow(QWidget):
                 target_port = self._loaded_port_override or 0
             diff = self._config_diff(self._loaded_config_snapshot, new_snap) if (changed and same_entry) else {}
             if not changed:
-                self.control_bridge.set_result({
+                self.control_bridge.set_result(req_id, {
                     "ok": True, "restarted": False, "changed": False, "entry": name,
                     "port": target_port, "message": "config on disk is unchanged - nothing restarted"})
                 return
@@ -1725,7 +1742,7 @@ class MainWindow(QWidget):
             # server directory, and an abort after the stop would leave no engine at all.
             pre_dir = self.right_panel.get_llamacpp_dir() or self.llamacpp_dir
             if not pre_dir:
-                return self.control_bridge.set_result({"ok": False, "error": "Set the Llama.cpp directory first."})
+                return self.control_bridge.set_result(req_id, {"ok": False, "error": "Set the Llama.cpp directory first."})
             # The agent edits the JSON on disk; the editor panel may still show the older
             # content. Reload the panel FROM DISK first so the provisional launch write
             # cannot clobber the edit the reload is supposed to pick up.
@@ -1745,7 +1762,7 @@ class MainWindow(QWidget):
                         break
                     time.sleep(0.05)
                 if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
-                    return self.control_bridge.set_result(
+                    return self.control_bridge.set_result(req_id, 
                         {"ok": False, "error": "the previous engine did not stop; not starting a second one"})
             dd.setCurrentIndex(index)
             self.load_model(port_override=target_port or None, control=True)
@@ -1760,9 +1777,9 @@ class MainWindow(QWidget):
                 payload["error"] = "the engine did not start - read the launcher's output panel"
             elif not running:
                 payload["error"] = self._control_abort_reason
-            self.control_bridge.set_result(payload)
+            self.control_bridge.set_result(req_id, payload)
         except Exception as exc:
-            self.control_bridge.set_result({"ok": False, "error": str(exc)})
+            self.control_bridge.set_result(req_id, {"ok": False, "error": str(exc)})
         finally:
             self._ctl_reload_busy = False
 
@@ -1809,7 +1826,7 @@ class MainWindow(QWidget):
         except Exception:
             pass
 
-    def _ctl_status(self):
+    def _ctl_status(self, req_id):
         payload = {"ok": True, "status": "unloaded", "entry": "", "port": None, "pid": 0,
                    "entries": [], "lastLog": []}
         try:
@@ -1825,14 +1842,11 @@ class MainWindow(QWidget):
                 payload["port"] = self._loaded_port
                 payload["status"] = "loading"
                 if payload["port"] is None:
-                    # llama.cpp loads do not track _loaded_port; fall back to the editor's
-                    # --port so a llama entry loaded via the control endpoint can report
-                    # "loaded" too.
-                    try:
-                        _, p = self.get_server_address_from_command()
-                        payload["port"] = int(p)
-                    except Exception:
-                        pass
+                    # llama.cpp loads do not track _loaded_port; use the port the engine
+                    # was actually launched on (after any control port override), not the
+                    # editor's --port, so a custom-port load reports the right port and
+                    # reaches "loaded".
+                    payload["port"] = getattr(self, '_launched_port', None)
                 if payload["port"] and port_in_use(int(payload["port"])):
                     payload["status"] = "loaded"
             try:
@@ -1841,67 +1855,104 @@ class MainWindow(QWidget):
                 payload["lastLog"] = []
         except Exception as exc:
             payload = {"ok": False, "error": str(exc)}
-        self.control_bridge.set_result(payload)
+        self.control_bridge.set_result(req_id, payload)
 
-    def _ctl_stop(self):
+    def _ctl_stop(self, req_id):
         try:
             self.unload_model()
-            self.control_bridge.set_result({"ok": True, "status": "unloaded"})
+            self.control_bridge.set_result(req_id, {"ok": True, "status": "unloaded"})
         except Exception as exc:
-            self.control_bridge.set_result({"ok": False, "error": str(exc)})
+            self.control_bridge.set_result(req_id, {"ok": False, "error": str(exc)})
+
+    # Processes _free_port may kill besides the executables of the models file's own entries:
+    # the engines this launcher knows and the Python that runs the Strata serve wrapper.
+    _KNOWN_ENGINE_IMAGES = frozenset({
+        'llama-server.exe', 'llama-server', 'ninfer-serve.exe', 'ninfer-serve',
+        'strata.exe', 'strata', 'strata-vision.exe', 'strata-vision',
+        'python.exe', 'pythonw.exe', 'python', 'python3',
+    })
+
+    def _engine_image_names(self):
+        """Lower-case file names of every executable the models file can start, plus the
+        known engine names. Only processes with one of these names are ever killed to free
+        a port."""
+        names = set(self._KNOWN_ENGINE_IMAGES)
+        for cmd in self.model_manager.models.values():
+            try:
+                parts = CommandBuilder.parse(cmd)
+            except Exception:
+                continue
+            if parts and parts[0].key == 'Executable' and parts[0].value:
+                exe = os.path.basename(parts[0].value.replace('\\', '/')).lower()
+                names.add(exe)
+                if IS_WINDOWS and not exe.endswith('.exe'):
+                    names.add(exe + '.exe')
+        return names
 
     def _free_port(self, port):
-        """Kill whatever listens on `port` when the launcher does not own it.
+        """Stop the engine that listens on `port` when the launcher does not own it.
 
         A swap driven from the CLI (Swap-Model.ps1) starts the incumbent outside this window,
-        so self.process is None and unload_model() would free nothing. The launcher runs
+        so self.process is None and unload_model() would free nothing. The launcher may run
         elevated, so it can kill a process it did not spawn; this is the only way a
         launcher-owned swap can take over a script-owned engine.
+
+        Only a listener whose executable is a known engine (see _engine_image_names) is
+        killed. Anything else on the port (a database, RDP, another app's server, a process
+        whose name cannot be read) is left alone and the swap is refused, so the control
+        endpoint can never be used to kill an arbitrary process. Sets self._free_port_error.
         """
+        self._free_port_error = ''
         if not port or not port_in_use(int(port)):
             return True
-        pids = set()
-        try:
-            out = subprocess.run(['netstat', '-ano', '-p', 'tcp'], capture_output=True,
-                                 text=True, timeout=10).stdout
-        except Exception:
+        allowed = self._engine_image_names()
+        pids = find_listening_pids(int(port))
+        if not pids:
+            self._free_port_error = f"could not find the process listening on port {port}"
             return False
-        for line in out.splitlines():
-            parts = line.split()
-            if len(parts) >= 5 and parts[0].upper() == 'TCP' and parts[3].upper() == 'LISTENING':
-                if parts[1].rsplit(':', 1)[-1] == str(port):
-                    try:
-                        pids.add(int(parts[4]))
-                    except ValueError:
-                        pass
+        refused = []
         for pid in pids:
-            kill_process_tree(pid)
+            name = process_image_name(pid)
+            if name and name in allowed:
+                self.left_panel.append_output(
+                    f"[CONTROL] Port {port} is held by {name} (PID {pid}) - stopping it for the swap.")
+                kill_process_tree(pid)
+            else:
+                refused.append(f"{name or 'unknown process'} (PID {pid})")
+        if refused:
+            self._free_port_error = (f"port {port} is held by {', '.join(refused)}, which is not a "
+                                     "model engine - not killing it")
+            self.left_panel.append_output(f"[CONTROL] {self._free_port_error}")
+            return False
         deadline = time.time() + 30
         while port_in_use(int(port)) and time.time() < deadline:
             QApplication.processEvents()
             time.sleep(0.5)
-        return not port_in_use(int(port))
+        if port_in_use(int(port)):
+            self._free_port_error = f"port {port} is still busy after stopping the previous engine"
+            return False
+        return True
 
-    def _ctl_start(self, entry, port):
+    def _ctl_start(self, req_id, entry, port):
         try:
             dd = self.left_panel.model_dropdown
             index = dd.findText(entry)
             if index < 0:
-                return self.control_bridge.set_result({
+                return self.control_bridge.set_result(req_id, {
                     "ok": False, "error": f"no entry named '{entry}'",
                     "entries": [dd.itemText(i) for i in range(dd.count())]})
             # A control-driven swap never edits parameters, but the user might have. Refuse
             # rather than silently discarding their work.
             if self.is_dirty:
-                return self.control_bridge.set_result({
+                return self.control_bridge.set_result(req_id, {
                     "ok": False, "error": "the parameter editor has unsaved changes — save or reset them in the launcher first"})
             # Free the port first: load_model() raises a modal dialog on a busy port, and a
             # dialog on the GUI thread would hang this request forever.
             if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
                 self.unload_model()
             if port and not self._free_port(port):
-                return self.control_bridge.set_result({
-                    "ok": False, "error": f"port {port} is still busy after stopping the previous engine"})
+                return self.control_bridge.set_result(req_id, {
+                    "ok": False, "error": getattr(self, '_free_port_error', '') or f"port {port} is still busy"})
             dd.setCurrentIndex(index)   # fires model_selected, which loads the params into the editor
             self.load_model(port_override=port or None, control=True)
             running = self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning
@@ -1910,9 +1961,9 @@ class MainWindow(QWidget):
                 "entry": entry, "port": port or self._loaded_port}
             if not running and self._control_abort_reason:
                 payload["error"] = self._control_abort_reason
-            self.control_bridge.set_result(payload)
+            self.control_bridge.set_result(req_id, payload)
         except Exception as exc:
-            self.control_bridge.set_result({"ok": False, "error": str(exc)})
+            self.control_bridge.set_result(req_id, {"ok": False, "error": str(exc)})
 
     def start_tuning_wizard(self):
         self.left_panel.show_output_view();
