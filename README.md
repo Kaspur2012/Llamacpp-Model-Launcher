@@ -293,11 +293,22 @@ Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HO
 
 ##   Change Log
 
+*   12/09/2026 - medium-severity fixes from the same audit (profiles, Strata config editor, config.ini, process handling).
+    *   **Fix: profile names containing `/` or `\` were glued to the previous profile** — a name like `unsloth/Qwen3-8B` looked like a command line, so it became "Config 2" of the profile above it. It now loads as its own profile.
+    *   **Fix: negative numbers and extra values in commands** — `--seed -1` showed `-1` as a separate flag, and extra values such as the `0.5` in `--lora-scaled x.gguf 0.5` were dropped on save. Negative numbers are now values, and extra values are kept (shown as "(extra value)" in the editor).
+    *   **Fix: the Strata config editor saved objects and nulls as text** — nested objects and `null` were written back as strings like `"{'a': 1}"` or `"None"`. They are now shown and saved as JSON, and invalid JSON refuses the save instead of writing a string. A `null`/object value must now be typed as valid JSON (a plain word in quotes, e.g. `"word"`).
+    *   **Fix: changing paths wiped other `config.ini` settings** — saving the Llama.cpp directory or models file rewrote `config.ini` with only `[Paths]`, deleting the `[Control]` port. Only `[Paths]` is updated now, a `%` in a path no longer causes an error, and `config.ini` is written as UTF-8.
+    *   **Fix: which `config.ini` was read depended on the working folder** — the path is now resolved once at startup (the working folder's `config.ini` if it exists, as before, else the one next to the EXE) and logged as `[CONFIG] using ...`.
+    *   **Fix: Strata stop could kill unrelated processes** — it ran `taskkill /IM strata.exe` for the whole PC and killed any Python or unknown process holding the port. It now records the processes the launcher started and kills only those (or a `strata.exe` / `strata-vision.exe` on its own port); anything else is reported, not killed.
+    *   **Fix: macOS/Linux stop left child processes running** — unloading now stops the whole process tree (SIGTERM, then SIGKILL after 5 s). Untested on macOS/Linux.
+    *   Release EXE is `run_app.exe` (rebuilt in `dist\`)
 *   12/09/2026 - security audit of the local control endpoint (port 8765).
     *   **Fix: web pages could drive the control endpoint** — a page open in the browser could send a no-CORS `POST /stop`, `/reload` or `/start` to `127.0.0.1:8765`. Every `POST` now needs the per-run token (`X-Launcher-Token`, file in `%LOCALAPPDATA%\Llamacpp-Model-Launcher\`), `Content-Type: application/json`, and requests with an `Origin` header are refused.
     *   **Fix: `/start` with a port could kill any process** — freeing the port force-killed whatever listened on it. It now only stops model engines (executables from the models file, llama-server, ninfer-serve, strata, python) and refuses the swap otherwise. Ports must be 0 or 1024-65535.
     *   **Fix: control answers could go to the wrong caller** — answers were matched to requests in arrival order, so a `/status` during a reload got the reload's answer (and vice versa), and one timeout shifted every later answer. Each request now carries an id; start/stop/reload are serialized; a refused second reload no longer clears the running reload's busy flag.
+    *   **Fix: `/status` reported the wrong port for a model started on a control-chosen port** — it showed the editor's `--port` (default 8080) and stayed "loading", so `Swap-Model.ps1 -Action Reload` waited out its timeout and reported `loaded=False`. `/status` now reports the port the engine was actually launched on.
     *   `Swap-Model.ps1` sends the token automatically and now reports the launcher's own error text on a refused call.
+    *   Release EXE is `run_app.exe` (rebuilt in `dist\`)
 *   12/09/2026 - while tuning the Qwen4 35B ATX profile I added a second env var (`LLAMA_PLE_RESIDENT=1`) and the engine never saw it; the launcher was only passing the first one.
     *   **Fix: profiles with more than one `env:` line now get all of them** — only the first `env:` line of a profile reached the engine; every additional variable was silently dropped.
         *   Root cause: `load_models()` kept just the first `env:` line of each block. Env lines are now grouped per profile (and per occurrence for duplicate names) and all applied, one `KEY=value` per line in the Environment Variables box.
