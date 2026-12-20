@@ -198,6 +198,55 @@ class MainWindow(QWidget):
         self.left_panel.webui_checkbox.toggled.connect(lambda v: self._save_ui_option('enable_webui', v))
         self.left_panel.open_on_load_checkbox.toggled.connect(lambda v: self._save_ui_option('auto_open_webui', v))
 
+        # Periodic card-heal tick: recovers an abandoned two-phase pre-shrink (CARD-SHRUNK
+        # with no re-run) while the user only chats - nothing else invokes the router then.
+        # 0 disables. SelfHeal skips silently when the card already matches.
+        self._server_status = None
+        try:
+            import configparser
+            _cfg = configparser.ConfigParser(interpolation=None)
+            _cfg.read(self.config_file, encoding='utf-8')
+            heal_minutes = _cfg.getint('Hooks', 'periodic_heal_minutes', fallback=3)
+        except Exception:
+            heal_minutes = 3
+        if heal_minutes > 0:
+            self.card_heal_timer = QTimer(self)
+            self.card_heal_timer.setInterval(heal_minutes * 60 * 1000)
+            self.card_heal_timer.timeout.connect(self._periodic_card_heal)
+            self.card_heal_timer.start()
+
+    def _set_server_status(self, status):
+        # Track the status locally so the periodic card-heal tick knows when an engine is LOADED.
+        self._server_status = status
+        self.left_panel.set_status(status)
+
+    def _periodic_card_heal(self):
+        # Fire-and-forget SelfHeal tick. Never passes -Entry: a tick carrying an entry would
+        # race a legitimate pending pre-shrink's entry-mismatch marker clear (router-side guard).
+        try:
+            if getattr(self, 'wizard_is_benchmarking', False):
+                return
+            if self._server_status != ServerStatus.LOADED:
+                return
+            port = self._launched_port or self._loaded_port
+            if not port:
+                return
+            import configparser
+            cfg = configparser.ConfigParser(interpolation=None)
+            cfg.read(self.config_file, encoding='utf-8')
+            hook_script = cfg.get('Hooks', 'post_load_hook', fallback='')
+            if not hook_script or not os.path.exists(hook_script):
+                return
+            QProcess.startDetached('pwsh', [
+                '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass',
+                '-File', hook_script,
+                '-Action', 'SelfHeal', '-Periodic', '-Port', str(port)
+            ])
+            # Diagnostics only - never the output pane (would spam every few minutes).
+            self.log_diagnostic(f"[DIAGNOSTICS] Periodic card-heal tick fired (port {port})")
+        except Exception as e:
+            self.log_diagnostic(f"[DIAGNOSTICS] Periodic card-heal tick failed: {e}")
+
     def _init_ui(self):
         self.setWindowTitle('Llama.cpp Model Launcher')
         self.setGeometry(100, 100, 1450, 900)
@@ -487,7 +536,7 @@ class MainWindow(QWidget):
         self.log_diagnostic(f"[DIAGNOSTICS] QProcess finished signal received. Original status: {original_status_label}")
 
         is_error = 'Loading...' in original_status_label
-        self.left_panel.set_status(ServerStatus.ERROR if is_error else ServerStatus.UNLOADED)
+        self._set_server_status(ServerStatus.ERROR if is_error else ServerStatus.UNLOADED)
         self.process = None;
         self.update_button_states()
 
@@ -1368,7 +1417,7 @@ class MainWindow(QWidget):
         # Set LOADING before start(): FailedToStart is delivered synchronously
         # inside start(), and the error handler must not be overwritten by a
         # later status change.
-        self.left_panel.set_status(ServerStatus.LOADING)
+        self._set_server_status(ServerStatus.LOADING)
         self.process.start(self._resolve_program(args_list[0], effective_dir), args_list[1:])
         self.update_button_states()
 
@@ -1407,7 +1456,7 @@ class MainWindow(QWidget):
                 "The executable was not found. Check the Llama.cpp directory "
                 "(global or per-model) and the command's executable name.")
             self.log_diagnostic(f"[DIAGNOSTICS] QProcess FailedToStart for '{program}'")
-            self.left_panel.set_status(ServerStatus.ERROR)
+            self._set_server_status(ServerStatus.ERROR)
             self.process = None
             self.update_button_states()
         else:
@@ -1557,10 +1606,38 @@ class MainWindow(QWidget):
                             re.search(r'^ready: https?://', text_to_append,
                                       re.IGNORECASE | re.MULTILINE))
         if is_loading and ("model loaded" in text_to_append.lower() or strata_ready):
-            self.left_panel.set_status(ServerStatus.LOADED)
+            self._set_server_status(ServerStatus.LOADED)
             log_msg = "\n[INFO] Model is fully loaded."
             self.left_panel.append_output(log_msg)
             self.log_diagnostic("[DIAGNOSTICS] Detected load-complete signal.")
+
+            # --- POST-LOAD CARD SYNC HOOK ---
+            # Fire-and-forget call to Swap-Model.ps1 -Action SelfHeal so the DSH local card
+            # follows the engine even when the switch was done via the GUI (not Route).
+            # Skipped during wizard benchmarking (loads/unloads repeatedly).
+            if not getattr(self, 'wizard_is_benchmarking', False):
+                try:
+                    import configparser
+                    cfg = configparser.ConfigParser(interpolation=None)
+                    cfg.read(self.config_file, encoding='utf-8')
+                    hook_script = cfg.get('Hooks', 'post_load_hook', fallback='')
+                    if hook_script and os.path.exists(hook_script):
+                        entry_name = self._loaded_entry or ''
+                        port = self._launched_port or self._loaded_port or 0
+                        ok = QProcess.startDetached('pwsh', [
+                            '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass',
+                            '-File', hook_script,
+                            '-Action', 'SelfHeal',
+                            '-Entry', entry_name,
+                            '-Port', str(port)
+                        ])
+                        if ok:
+                            self.log_diagnostic(f"[DIAGNOSTICS] Post-load card sync hook fired for '{entry_name}' on port {port}")
+                            self.left_panel.append_output(f"\n[INFO] Card sync hook fired for '{entry_name}'")
+                        else:
+                            self.log_diagnostic(f"[DIAGNOSTICS] Post-load hook startDetached returned False")
+                except Exception as e:
+                    self.log_diagnostic(f"[DIAGNOSTICS] Post-load hook failed: {e}")
 
 
 
