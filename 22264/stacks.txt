@@ -1,0 +1,159 @@
+pid 16028  Sun Dec 20 06:09:54 2026
+
+MODULES
+C:\Windows\system32\conhost.exe
+C:\Windows\SYSTEM32\ntdll.dll
+C:\Windows\System32\KERNEL32.DLL
+C:\Windows\System32\KERNELBASE.dll
+C:\Windows\System32\msvcp_win.dll
+C:\Windows\System32\ucrtbase.dll
+C:\Windows\System32\shcore.dll
+C:\Windows\System32\msvcrt.dll
+C:\Windows\System32\combase.dll
+C:\Windows\System32\RPCRT4.dll
+C:\Windows\System32\advapi32.dll
+C:\Windows\System32\sechost.dll
+C:\Windows\System32\bcrypt.dll
+C:\Windows\System32\user32.dll
+C:\Windows\System32\win32u.dll
+C:\Windows\System32\GDI32.dll
+C:\Windows\System32\gdi32full.dll
+C:\Windows\System32\IMM32.DLL
+C:\Windows\System32\shell32.dll
+C:\Windows\system32\uxtheme.dll
+C:\Program Files (x86)\RivaTuner Statistics Server\RTSSHooks64.dll
+C:\Windows\System32\SETUPAPI.dll
+C:\Windows\System32\cfgmgr32.dll
+C:\Windows\System32\SHLWAPI.dll
+C:\Windows\SYSTEM32\WINMM.dll
+C:\Windows\System32\MSCTF.dll
+C:\Windows\System32\OLEAUT32.dll
+C:\Windows\SYSTEM32\TextShaping.dll
+C:\Windows\WinSxS\amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0.19041.6456_none_60b8a6cb71f64256\comctl32.DLL
+C:\Windows\SYSTEM32\dwmapi.dll
+
+================ SAMPLE 1  06:09:54 ================
+
+--- thread 7044  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForSingleObject+0x14  (ntdll.dll+0x9d624)
+    1 KERNELBASE.dll!DeviceIoControl+0x86  (KERNELBASE.dll+0x2ddf6)
+    2 KERNEL32.DLL!DeviceIoControl+0x81  (KERNEL32.DLL+0x15951)
+    3 conhost.exe+0x10fa0
+    4 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    5 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 20700  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 23488  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 6060  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForSingleObject+0x14  (ntdll.dll+0x9d624)
+    1 KERNELBASE.dll!WaitForSingleObjectEx+0x8e  (KERNELBASE.dll+0x1b6ae)
+    2 conhost.exe+0x1b7a4
+    3 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    4 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 11900  cpu=0.1s  (+0.00s since last sample)
+    0 win32u.dll!NtUserGetMessage+0x14  (win32u.dll+0x1104)
+    1 user32.dll!GetMessageW+0x2e  (user32.dll+0x2212e)
+    2 conhost.exe+0x2f75
+    3 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    4 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 23448  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+================ SAMPLE 2  06:09:57 ================
+
+--- thread 7044  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForSingleObject+0x14  (ntdll.dll+0x9d624)
+    1 KERNELBASE.dll!DeviceIoControl+0x86  (KERNELBASE.dll+0x2ddf6)
+    2 KERNEL32.DLL!DeviceIoControl+0x81  (KERNEL32.DLL+0x15951)
+    3 conhost.exe+0x10fa0
+    4 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    5 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 20700  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 23488  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 6060  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForSingleObject+0x14  (ntdll.dll+0x9d624)
+    1 KERNELBASE.dll!WaitForSingleObjectEx+0x8e  (KERNELBASE.dll+0x1b6ae)
+    2 conhost.exe+0x1b7a4
+    3 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    4 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 11900  cpu=0.1s  (+0.00s since last sample)
+    0 win32u.dll!NtUserGetMessage+0x14  (win32u.dll+0x1104)
+    1 user32.dll!GetMessageW+0x2e  (user32.dll+0x2212e)
+    2 conhost.exe+0x2f75
+    3 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    4 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 23448  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+================ SAMPLE 3  06:10:01 ================
+
+--- thread 7044  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForSingleObject+0x14  (ntdll.dll+0x9d624)
+    1 KERNELBASE.dll!DeviceIoControl+0x86  (KERNELBASE.dll+0x2ddf6)
+    2 KERNEL32.DLL!DeviceIoControl+0x81  (KERNEL32.DLL+0x15951)
+    3 conhost.exe+0x10fa0
+    4 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    5 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 20700  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 23488  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 6060  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForSingleObject+0x14  (ntdll.dll+0x9d624)
+    1 KERNELBASE.dll!WaitForSingleObjectEx+0x8e  (KERNELBASE.dll+0x1b6ae)
+    2 conhost.exe+0x1b7a4
+    3 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    4 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 11900  cpu=0.1s  (+0.00s since last sample)
+    0 win32u.dll!NtUserGetMessage+0x14  (win32u.dll+0x1104)
+    1 user32.dll!GetMessageW+0x2e  (user32.dll+0x2212e)
+    2 conhost.exe+0x2f75
+    3 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    4 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
+
+--- thread 23448  cpu=0.0s  (+0.00s since last sample)
+    0 ntdll.dll!ZwWaitForWorkViaWorkerFactory+0x14  (ntdll.dll+0xa1034)
+    1 ntdll.dll!TpReleaseCleanupGroupMembers+0x747  (ntdll.dll+0x4d407)
+    2 KERNEL32.DLL!BaseThreadInitThunk+0x14  (KERNEL32.DLL+0x17374)
+    3 ntdll.dll!RtlUserThreadStart+0x21  (ntdll.dll+0x4cc91)
