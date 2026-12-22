@@ -82,6 +82,19 @@ def port_in_use(port, host: str = '127.0.0.1', timeout: float = 0.5) -> bool:
         return False
 
 
+def http_health_ok(port, host: str = '127.0.0.1', timeout: float = 0.5) -> bool:
+    """True when llama-server's /health answers 200 (it answers 503 while loading)."""
+    import http.client
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request('GET', '/health')
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def enable_large_page_privileges(privileges=('SeLockMemoryPrivilege',
                                              'SeIncreaseWorkingSetPrivilege')) -> dict:
     """Enable Windows privileges in the current process token (no-op elsewhere).

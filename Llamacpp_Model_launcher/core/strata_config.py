@@ -120,6 +120,15 @@ def _render_value(value):
     return str(value)
 
 
+def _number_or_text(text):
+    """'1' -> 1, '0.7' -> 0.7, anything else -> the text. A whole number in the file
+    must accept a decimal without turning into a string."""
+    try:
+        return int(text)
+    except ValueError:
+        return float(text) if _NUMBER_RE.match(text) else text
+
+
 def _coerce(text, old, key=''):
     """Editor text -> JSON value, keeping the old value's type when known.
 
@@ -144,10 +153,7 @@ def _coerce(text, old, key=''):
             return text
         return str(text).strip().lower() in ('1', 'true', 'yes', 'on')
     if isinstance(old, int):
-        try:
-            return int(str(text).strip())
-        except ValueError:
-            return str(text).strip()
+        return _number_or_text(str(text).strip())
     if isinstance(old, float):
         try:
             return float(str(text).strip())
@@ -158,9 +164,11 @@ def _coerce(text, old, key=''):
         # Keep the element type of the original list (gpu: [1] stays int)
         if old and isinstance(old[0], bool):
             return [i.lower() in ('1', 'true', 'yes', 'on') for i in items]
-        if old and isinstance(old[0], (int, float)):
+        if old and isinstance(old[0], int):
+            return [_number_or_text(i) for i in items]
+        if old and isinstance(old[0], float):
             try:
-                return [type(old[0])(i) for i in items]
+                return [float(i) for i in items]
             except ValueError:
                 return items
         return items

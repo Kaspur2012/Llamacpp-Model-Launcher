@@ -74,6 +74,8 @@ changed type. HTTP `409` = a reload is already in flight; `400` = bad `port`.
   stop, relaunch on the same port, re-baseline the fingerprint.
 - **Does** refresh the launcher's JSON editor panel from disk before relaunching, so the
   provisional launch write can never overwrite the agent's edit.
+- **Refuses** (`ok: false`, nothing stopped) when the launcher's editor has unsaved changes:
+  save or reset them in the launcher first. `/start` has the same rule.
 - **Does not** re-read the models file: it is only about the entry's `--config` JSON.
   llama.cpp entries have no config file, so they only reload with `-Force`.
 - **Does not** change the saved entry (`--port` overrides apply to that launch only).

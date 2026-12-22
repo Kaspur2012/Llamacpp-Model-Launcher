@@ -31,6 +31,7 @@ class StrataConfigPanel(QWidget):
         self._path = None
         self._original = {}
         self._saved_data = {}  # snapshot of the last truly saved/loaded file state
+        self._launch_data = None  # unsaved edits the launcher itself wrote to the file at launch
         self._loaded = False
         self._rows = {}       # section -> list of (key, input_widget)
         self._inputs = {}     # section -> list of input widgets (for reading back)
@@ -120,6 +121,8 @@ class StrataConfigPanel(QWidget):
         self._loaded = False
         self._path = path
         self._original = {}
+        self._saved_data = {}  # never keep another file's snapshot if this load fails
+        self._launch_data = None
         self._clear_all_rows()
         if not path:
             self.path_label.setText("No --config parameter found in this profile.")
@@ -155,6 +158,15 @@ class StrataConfigPanel(QWidget):
     def mark_clean(self):
         self._dirty = False
 
+    def mark_launched(self, cfg):
+        """The unsaved editor state was written to the file so a launch could use it."""
+        self._launch_data = copy.deepcopy(cfg)
+        self._dirty = False
+
+    def has_unsaved(self):
+        """True for edits not explicitly saved, including ones a launch wrote to the file."""
+        return self._dirty or self._launch_data is not None
+
     def has_saved_snapshot(self):
         """True when a saved-state snapshot exists for the current file."""
         return bool(self._saved_data)
@@ -162,38 +174,30 @@ class StrataConfigPanel(QWidget):
     def update_saved(self, cfg):
         """After an explicit Save to File, the snapshot becomes the saved state."""
         self._saved_data = copy.deepcopy(cfg)
+        self._launch_data = None
 
     def revert_file_to_saved(self):
-        """Undo a provisional launch write: write the saved-state snapshot back
-        to the config file. No-op when the file already matches the snapshot.
+        """Undo a provisional launch write: put the saved-state snapshot back in the
+        config file. Only when the file still holds exactly what the launcher wrote;
+        a file changed by anyone else (an agent, a text editor) is left alone.
         Returns (ok, error_message)."""
-        if not self._path or not self._saved_data:
+        if not self._path or self._launch_data is None:
             return True, ""
         data, err = load_config(self._path)
-        if err or data == self._saved_data:
+        if err or data != self._launch_data:
+            self._launch_data = None
             return True, ""
-        return save_config(self._path, self._saved_data)
+        ok, msg = save_config(self._path, self._saved_data)
+        if ok:
+            self._launch_data = None
+        return ok, msg
 
     def restore_saved(self):
-        """Re-render the editor from the saved-state snapshot — the config as
-        it was when the profile was selected (or last explicitly saved). A
-        launch auto-write may have pushed unsaved edits to the file; Reset
-        must still undo them, so it restores from memory, not from the file,
-        and writes the snapshot back so the file matches the saved state too."""
-        if not self._saved_data:
-            return
-        self._clear_all_rows()
-        sections = split_config(self._saved_data)
-        for key, rows in zip(('args', 'sampling', 'settings', 'vision', 'env'),
-                             (sections.args, sections.sampling, sections.settings,
-                              sections.vision, sections.env)):
-            for row in rows:
-                self._add_row(key, row.key, row.value)
-        self._loaded = True
-        # The provisional launch write must not survive a Reset: put the saved
-        # snapshot back on disk so file and editor both match the saved state.
+        """Reset: undo a provisional launch write, then show the file as it is on disk,
+        so changes made outside the launcher are picked up instead of reverted."""
         ok, _ = self.revert_file_to_saved()
-        self._dirty = not ok
+        if ok:
+            self.load(self._path)
 
     # ------------------------------------------------------------------ rows
 

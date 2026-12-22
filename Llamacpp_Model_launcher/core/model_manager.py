@@ -6,17 +6,17 @@ from collections import OrderedDict, defaultdict
 
 
 DEFAULT_TEMPLATE = """gpt-oss-20b-MXFP4
-llama-server.exe -m D:\\lm_studio\\lmstudio-community\\gpt-oss-20b-GGUF\\gpt-oss-20b-MXFP4.gguf --jinja -c 131000 -ngl 999 -fa on --temp 1.0 --top-k 100 --top-p 1.0 --min-p 0.05 --repeat-penalty 1.1 --no-mmap --split-mode none --main-gpu 0 --parallel 1 --ubatch-size 8192 --batch-size 8192 --seed 1 -np 1 -fit off --no-warmup --spec-type ngram-simple
+llama-server.exe -m D:\\lm_studio\\lmstudio-community\\gpt-oss-20b-GGUF\\gpt-oss-20b-MXFP4.gguf --jinja -c 131000 -ngl 999 -fa on --temp 1.0 --top-k 100 --top-p 1.0 --min-p 0.05 --repeat-penalty 1.1 --load-mode none --split-mode none --main-gpu 0 --parallel 1 --ubatch-size 8192 --batch-size 8192 --seed 1 -np 1 -fit off --no-warmup --spec-type ngram-simple
 
 Qwen3.6-35B-A3B-UD-Q4_K_XL
-llama-server.exe -m D:/backup_models/llm/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf -c 160000 --jinja --temp 1.0 --top-k 20 --top-p 0.95 --min-p 0.0 --no-warmup -ngl 99 -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none --presence-penalty 0.0 --repeat-penalty 1.0 -ctk q8_0 -ctv q8_0 --spec-type ngram-simple --spec-ngram-mod-n-max 64
+llama-server.exe -m D:/backup_models/llm/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf -c 160000 --jinja --temp 1.0 --top-k 20 --top-p 0.95 --min-p 0.0 --no-warmup -ngl 99 -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode none --presence-penalty 0.0 --repeat-penalty 1.0 -ctk q8_0 -ctv q8_0 --spec-type ngram-simple --spec-ngram-mod-n-max 64
 
 Qwen3.6-27B-Q5_K_S_DFLASH
 llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-Q5_K_S.gguf -c 200000 --jinja --temp 0.6 --top-k 20 --min-p 0.0 --spec-draft-model D:\\backup_models\\llm\\dflash-draft-3.6-q4_k_m.gguf --no-warmup -ngl 99 --spec-type dflash --spec-dflash-cross-ctx 1024 --kv-unified --spec-draft-ngl all -b 2048 -ub 256 --cache-type-k turbo4 --cache-type-v turbo3_tcq -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none --cache-ram 0 --mlock --metrics --log-timestamps --log-prefix --log-colors off --mmproj D:\\backup_models\\llm\\mmproj-BF16.gguf
 llamacppdir: D:/llamacpp/beellama-v0.3.1-bin-win-cuda-12.4-x64
 
 Qwen3.6-27B-UD-Q5_K_XL_MTP
-llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q5_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none --spec-draft-n-max 3 -c 100000 --spec-default --mmproj D:\\backup_models\\llm\\mmproj-BF16.gguf --chat-template-file D:\\backup_models\\llm\\qwen36_chat_template.jinja --chat-template-kwargs "{\\"preserve_thinking\\": true}" -ctk q8_0 -ctv q8_0
+llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q5_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode none --spec-draft-n-max 3 -c 100000 --spec-default --mmproj D:\\backup_models\\llm\\mmproj-BF16.gguf --chat-template-file D:\\backup_models\\llm\\qwen36_chat_template.jinja --chat-template-kwargs "{\\"preserve_thinking\\": true}" -ctk q8_0 -ctv q8_0
 env:MTMD_BACKEND_DEVICE=cuda1
 
 gemma-4-31B-it-qat-UD-Q4_K_XL
@@ -26,7 +26,7 @@ gemma-4-26B-A4B-it-qat-UD-Q4_K_XL_MTP
 llama-server.exe -m D:/backup_models/llm/gemma_4_26b_a4b_qat/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf -c 100000 --jinja --temp 1 --top-k 64 --top-p 0.95 --min-p 0.05 --spec-draft-n-max 3 --spec-type draft-mtp --no-warmup -ngl 99 -md D:/backup_models/llm/gemma_4_26b_a4b_qat/gemma-4-26B-A4B-it-BF16-MTP.gguf --spec_default -fit off -mg 0 --split-mode none --cache-type-k q8_0 --cache-type-v q8_0 --mmproj D:/backup_models/llm/gemma_4_26b_a4b_qat/mmproj-BF16.gguf
 
 Qwen3.6-27B-UD-Q4_K_XL_MTP
-llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q4_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none --spec-draft-n-max 3 -c 145000 --spec-default --mmproj D:\\backup_models\\llm\\mmproj-BF16.gguf --chat-template-file D:\\backup_models\\llm\\qwen36_chat_template.jinja --chat-template-kwargs "{\\"preserve_thinking\\": true}" -ctk q8_0 -ctv q8_0
+llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q4_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode none --spec-draft-n-max 3 -c 145000 --spec-default --mmproj D:\\backup_models\\llm\\mmproj-BF16.gguf --chat-template-file D:\\backup_models\\llm\\qwen36_chat_template.jinja --chat-template-kwargs "{\\"preserve_thinking\\": true}" -ctk q8_0 -ctv q8_0
 env:MTMD_BACKEND_DEVICE=cuda1
 
 ninfer_qwen3.6_27b
@@ -185,6 +185,26 @@ class ModelManager:
         return self.models
 
     @staticmethod
+    def _metadata_lines(lines, command_idx):
+        """(env line indexes, llamacppdir line indexes) belonging to the command at
+        command_idx. Follows load_models(): blank lines, '-----' separators and stray text
+        do not end a block; the next command or the next model's name does."""
+        env_idxs, dir_idxs = [], []
+        for i in range(command_idx + 1, len(lines)):
+            line = lines[i].strip()
+            lower = line.lower()
+            if not line or line.startswith('-----'):
+                continue
+            if lower.startswith('env:'):
+                env_idxs.append(i)
+            elif lower.startswith('llamacppdir:'):
+                dir_idxs.append(i)
+            elif (ModelManager._is_command_line(line) or
+                  (i + 1 < len(lines) and ModelManager._is_command_line(lines[i + 1]))):
+                break
+        return env_idxs, dir_idxs
+
+    @staticmethod
     def _display_base(name):
         """'X - Config 2' -> 'X' (the name as written in the file); other names -> None."""
         m = re.match(r'^(.*)\s+-\s+Config\s+\d+$', name or '')
@@ -308,45 +328,15 @@ class ModelManager:
                 else:
                     lines.insert(name_idx + 1, new_command + '\n')
 
-                # Locate this block's env:/llamacppdir: metadata lines: every line right
-                # after the command that is one of them (a block may carry several env:
-                # lines, one variable each), up to the first line that is neither.
-                env_line_idxs = []
-                dir_line_idx = None
-                j = name_idx + 2
-                while j < len(lines):
-                    check = lines[j].strip().lower()
-                    if check.startswith('env:'):
-                        env_line_idxs.append(j)
-                    elif check.startswith('llamacppdir:'):
-                        dir_line_idx = j  # last one wins
-                    else:
-                        break
-                    j += 1
-
-                base_idx = name_idx + 2
-
-                # Update or add env vars: the box holds one KEY=value per line; the file
-                # gets one env: line per variable, in place of the block's old env: lines.
-                new_env_lines = ModelManager._env_file_lines(env_vars_text)
-                if env_line_idxs:
-                    lines[env_line_idxs[0]] = ''.join(new_env_lines)  # one list item may hold several lines
-                    for extra in env_line_idxs[1:]:
-                        lines[extra] = ''  # their content is now in the first slot
-                elif new_env_lines:
-                    lines.insert(base_idx, ''.join(new_env_lines))
-                    base_idx += 1
-                    if dir_line_idx is not None:
-                        dir_line_idx += 1
-
-                # Update or add llamacppdir line
+                # Replace the block's env:/llamacppdir: lines, wherever they stand in it.
+                # The box holds one KEY=value per line; the file gets one env: line per variable.
+                env_idxs, dir_idxs = ModelManager._metadata_lines(lines, name_idx + 1)
+                metadata = ModelManager._env_file_lines(env_vars_text)
                 if llamacppdir_text:
-                    if dir_line_idx is not None:
-                        lines[dir_line_idx] = f"llamacppdir: {llamacppdir_text}\n"
-                    else:
-                        lines.insert(base_idx, f"llamacppdir: {llamacppdir_text}\n")
-                elif dir_line_idx is not None:
-                    lines[dir_line_idx] = ''  # Clear dir line
+                    metadata.append(f"llamacppdir: {llamacppdir_text}\n")
+                drop = set(env_idxs + dir_idxs)
+                lines = (lines[:name_idx + 2] + metadata +
+                         [l for i, l in enumerate(lines[name_idx + 2:], name_idx + 2) if i not in drop])
 
                 with open(self.models_file_path, 'w', encoding='utf-8') as f:
                     f.writelines(lines)
@@ -381,26 +371,16 @@ class ModelManager:
             if name_idx is None:
                 return False, f"Model '{model_name_to_delete}' not found in file."
 
-            # Delete ONLY this model's own block: the name line, its command line,
-            # and the env:/llamacppdir: metadata lines that immediately follow the
-            # command. (The previous implementation kept a `found` flag true for the
-            # rest of the file and deleted EVERY env:/llamacppdir: line after the
-            # deleted model, silently stripping env vars from unrelated profiles.)
-            start = name_idx
-            end = name_idx + 1  # at minimum, the name line itself
-            if end < n:
-                next_lower = lines[end].strip().lower()
-                if ModelManager._is_command_line(next_lower):
-                    end += 1  # include the command line
-                    # Include env:/llamacppdir: lines belonging to this block only
-                    while end < n:
-                        s = lines[end].strip().lower()
-                        if s.startswith('env:') or s.startswith('llamacppdir:'):
-                            end += 1
-                        else:
-                            break
+            # Delete ONLY this model's own block: the name line, its command line and
+            # its env:/llamacppdir: lines, found the same way load_models() reads them.
+            # A line left behind would be read as part of the model above.
+            drop = {name_idx}
+            if name_idx + 1 < n and ModelManager._is_command_line(lines[name_idx + 1]):
+                drop.add(name_idx + 1)
+                env_idxs, dir_idxs = ModelManager._metadata_lines(lines, name_idx + 1)
+                drop.update(env_idxs + dir_idxs)
 
-            output_lines = lines[:start] + lines[end:]
+            output_lines = [l for i, l in enumerate(lines) if i not in drop]
             with open(self.models_file_path, 'w', encoding='utf-8') as f:
                 f.writelines(output_lines)
 

@@ -26,7 +26,7 @@ from Llamacpp_Model_launcher.core.platform_utils import (IS_WINDOWS, IS_MACOS, g
                                                          get_default_model_path_example, kill_process_tree,
                                                          is_ninfer_command, is_ninfer_params,
                                                          is_strata_command, is_strata_params,
-                                                         port_in_use, enable_large_page_privileges,
+                                                         port_in_use, http_health_ok, enable_large_page_privileges,
                                                          regenerate_greedy_config, strata_full_stop,
                                                          snapshot_process_tree, process_create_time,
                                                          find_listening_pids, process_image_name)
@@ -78,6 +78,13 @@ class MainWindow(QWidget):
         self._loaded_port = None
         self._launched_port = None  # port the running engine was launched on (after any control override)
         self._loaded_entry = None
+        self._loaded_is_llama = False
+        # Read by /reload even when nothing was loaded yet
+        self._loaded_port_override = None
+        self._loaded_config_path = ''
+        self._loaded_config_hash = ''
+        self._loaded_config_snapshot = None
+        self._control_abort_reason = ""
         self._pending_strata_note = ""
         # A swap driven by the control endpoint must never pop a browser window: it happens
         # unattended, dozens of times a day. Set by load_model(port_override=...), cleared by
@@ -921,10 +928,17 @@ class MainWindow(QWidget):
         self.right_panel._mark_as_dirty()
 
     def add_new_model(self):
-        if self.is_dirty and QMessageBox.question(self, 'Unsaved Changes', "Save unsaved changes first?",
-                                                  QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel) == QMessageBox.StandardButton.Save:
-            self.save_parameters();
-            return
+        if self.is_dirty:
+            reply = QMessageBox.question(self, 'Unsaved Changes', "Save unsaved changes first?",
+                                         QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                                         QMessageBox.StandardButton.Cancel)
+            if reply == QMessageBox.StandardButton.Save:
+                if not self.save_parameters():
+                    return
+            elif reply == QMessageBox.StandardButton.Discard:
+                self.right_panel.revert_strata_config_file()
+            else:
+                return
         self.is_editing_new_model = True
         base_name, new_name, count = "New Model", "New Model", 1
         while new_name in self.model_manager.models:
@@ -1017,14 +1031,29 @@ class MainWindow(QWidget):
             return True, ""
         ok, err = save_config(self.right_panel.strata_config_path(), cfg)
         if ok:
-            self.right_panel.mark_strata_config_clean()
+            self.right_panel.mark_strata_config_launched(cfg)
         return ok, err
 
     def duplicate_model(self):
-        if self.is_dirty and QMessageBox.question(self, 'Unsaved Changes', "Save changes first?",
-                                                  QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel) == QMessageBox.StandardButton.Save:
-            self.save_parameters();
-            return
+        keep_edits = False
+        if self.is_dirty:
+            buttons = QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel
+            if self.right_panel.strata_config_has_unsaved():
+                # The copy uses the same JSON file, so config edits cannot go to the copy only.
+                question = "Save the changes (including the Strata config) before duplicating?"
+            else:
+                buttons |= QMessageBox.StandardButton.No
+                question = ("Save the changes to this model before duplicating?\n\n"
+                            "No = leave this model as saved and put the changes only in the copy.")
+            reply = QMessageBox.question(self, 'Unsaved Changes', question, buttons,
+                                         QMessageBox.StandardButton.Cancel)
+            if reply == QMessageBox.StandardButton.Save:
+                if not self.save_parameters():
+                    return
+            elif reply == QMessageBox.StandardButton.No:
+                keep_edits = True
+            else:
+                return
         current_name = self.left_panel.model_dropdown.currentText()
         if not current_name: QMessageBox.warning(self, "Action Failed", "Please select a model to duplicate."); return
         base_name, new_name, count = f"{current_name} (Copy)", f"{current_name} (Copy)", 1
@@ -1036,8 +1065,12 @@ class MainWindow(QWidget):
         current_params = self.right_panel.get_parameters()
         is_ninfer = is_ninfer_params(current_params)
         is_strata = is_strata_params(current_params)
+        # What the editor shows, not the saved values: unsaved env vars belong to the copy too
+        self.current_model_env_vars = self.right_panel.get_env_vars()
+        self.current_model_llamacppdir = self.right_panel.get_llamacpp_dir()
         self.right_panel.populate(current_params, new_name, self.current_model_env_vars, self.current_model_llamacppdir, is_ninfer=is_ninfer, is_strata=is_strata)
-        # env vars carried over automatically
+        if keep_edits:
+            self.right_panel._mark_as_dirty()  # these edits exist nowhere else yet
 
     def update_auto_open_visibility(self):
         is_webui_enabled = self.left_panel.webui_checkbox.isChecked()
@@ -1123,11 +1156,11 @@ class MainWindow(QWidget):
         msg.setWindowTitle('Models File Not Found')
         msg.setText(f'The models file was not found:\n{missing_path}')
         msg.setInformativeText('Please browse to your models file.')
-        msg.addButton('Browse...', QMessageBox.ButtonRole.AcceptRole)
+        browse_btn = msg.addButton('Browse...', QMessageBox.ButtonRole.AcceptRole)
         msg.addButton('Cancel', QMessageBox.ButtonRole.RejectRole)
-        msg.setDefaultButton(0)
-        result = msg.exec()
-        if result == QMessageBox.StandardButton(0):
+        msg.setDefaultButton(browse_btn)
+        msg.exec()
+        if msg.clickedButton() == browse_btn:
             return self._browse_and_set_models_file()
         return None
 
@@ -1387,6 +1420,7 @@ class MainWindow(QWidget):
         else:
             self._loaded_is_strata = False
             self._loaded_port = None
+        self._loaded_is_llama = not is_ninfer and not is_strata
         # /status must report the port this launch really uses (after any control
         # port_override), not the editor's --port, which can differ or default to 8080.
         self._launched_port = None
@@ -1735,6 +1769,20 @@ class MainWindow(QWidget):
         # running engine (it did, after every unload, until this line existed).
         self._loaded_entry = None
 
+    def _wait_for_process_exit(self, timeout_s=15):
+        """After unload_model(): wait until Qt has seen the old engine exit.
+
+        On Windows unload_model() returns right after taskkill, before the finished signal
+        is delivered. Replacing self.process at that point makes the late signal clear the
+        NEW process (and races the old one for the port). Returns False on timeout."""
+        deadline = time.monotonic() + timeout_s
+        while self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+            if time.monotonic() >= deadline:
+                return False
+            QApplication.processEvents()
+            time.sleep(0.02)
+        return True
+
     # --- local control endpoint (see core/control_server.py) -------------------
     # Every slot runs on the GUI thread and must answer with control_bridge.set_result(req_id, ...);
     # req_id is the first signal argument and ties the answer to its own HTTP request.
@@ -1853,6 +1901,11 @@ class MainWindow(QWidget):
                     "ok": True, "restarted": False, "changed": False, "entry": name,
                     "port": target_port, "message": "config on disk is unchanged - nothing restarted"})
                 return
+            # Same rule as /start: never discard the user's unsaved edits, and never let the
+            # "Unsaved Changes" dialog open during an unattended request.
+            if self.is_dirty:
+                return self.control_bridge.set_result(req_id, {
+                    "ok": False, "error": "the parameter editor has unsaved changes — save or reset them in the launcher first"})
             # Preflight BEFORE stopping anything: the common reload failure is a dead
             # server directory, and an abort after the stop would leave no engine at all.
             pre_dir = self.right_panel.get_llamacpp_dir() or self.llamacpp_dir
@@ -1868,15 +1921,7 @@ class MainWindow(QWidget):
                     self.right_panel.clear_dirty_state()
             if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
                 self.unload_model()
-                # unload_model() can be asynchronous (taskkill + finished signal). Starting
-                # the replacement before the old process is really gone races it for the port.
-                deadline = time.monotonic() + 15
-                while time.monotonic() < deadline:
-                    QApplication.processEvents()
-                    if self.process is None or self.process.state() == QProcess.ProcessState.NotRunning:
-                        break
-                    time.sleep(0.05)
-                if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
+                if not self._wait_for_process_exit():
                     return self.control_bridge.set_result(req_id, 
                         {"ok": False, "error": "the previous engine did not stop; not starting a second one"})
             dd.setCurrentIndex(index)
@@ -1939,6 +1984,19 @@ class MainWindow(QWidget):
         except Exception:
             pass
 
+    def _engine_is_ready(self, port):
+        """True when the running engine has finished loading, for /status.
+
+        An open port is not enough for llama-server: it listens before it loads the model.
+        The load-complete log line is the normal signal; /health (200 only once the model is
+        ready) covers a llama-server whose log is turned down. Other engines open their port
+        when they are ready."""
+        if self._server_status == ServerStatus.LOADED:
+            return True
+        if not port or not port_in_use(int(port)):
+            return False
+        return http_health_ok(int(port)) if self._loaded_is_llama else True
+
     def _ctl_status(self, req_id):
         payload = {"ok": True, "status": "unloaded", "entry": "", "port": None, "pid": 0,
                    "entries": [], "lastLog": []}
@@ -1960,7 +2018,7 @@ class MainWindow(QWidget):
                     # editor's --port, so a custom-port load reports the right port and
                     # reaches "loaded".
                     payload["port"] = getattr(self, '_launched_port', None)
-                if payload["port"] and port_in_use(int(payload["port"])):
+                if self._engine_is_ready(payload["port"]):
                     payload["status"] = "loaded"
             try:
                 payload["lastLog"] = self.left_panel.output_viewer.toPlainText().splitlines()[-20:]
@@ -2067,6 +2125,9 @@ class MainWindow(QWidget):
             # dialog on the GUI thread would hang this request forever.
             if self.process is not None and self.process.state() != QProcess.ProcessState.NotRunning:
                 self.unload_model()
+                if not self._wait_for_process_exit():
+                    return self.control_bridge.set_result(req_id, {
+                        "ok": False, "error": "the previous engine did not stop; not starting a second one"})
             if port and not self._free_port(port):
                 return self.control_bridge.set_result(req_id, {
                     "ok": False, "error": getattr(self, '_free_port_error', '') or f"port {port} is still busy"})

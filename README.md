@@ -293,6 +293,17 @@ Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HO
 
 ##   Change Log
 
+*   12/22/2026 - fixes from a full review: crashes, failed swaps, lost edits, and flags that llama.cpp removed.
+    *   **Fix: the launcher did not start when the models file was missing** - the "Models File Not Found" dialog itself crashed. Browse and Cancel now work.
+    *   **Fix: a swap through `/start` could fail and leave no model running** - the new engine was started before the old one's exit was registered. The launcher now waits for the exit, as `/reload` does.
+    *   **Fix: Discard or Reset could undo changes made to a Strata JSON outside the launcher** - the launcher now only takes back its own unsaved launch write. Reset shows the file as it is on disk.
+    *   **Fix: `/reload` with unsaved edits, or before anything was loaded** - unsaved edits are now refused with an error (same rule as `/start`) instead of opening a dialog; a reload on a fresh launcher starts the entry.
+    *   **Fix: an unexpected error closed the launcher without a message** - errors are now shown and written to `launcher-errors.log` in `%LOCALAPPDATA%\Llamacpp-Model-Launcher\`.
+    *   **Fix: Cancel on Add or Duplicate did not cancel** - Add now offers Save / Discard / Cancel. Duplicate offers Save / No (keep the changes only in the copy) / Cancel, and copies the environment variables shown in the editor.
+    *   **Fix: deleting or saving a profile could leave `env:` / `llamacppdir:` lines behind** - when a blank line came before them, they ended up on the profile above.
+    *   **Fix: a whole number in a Strata config became text when changed to a decimal** - `1` to `0.7` now saves `0.7`, not `"0.7"`.
+    *   **Fix: `/status` said `loaded` while llama-server was still loading** - it now waits for the load to finish.
+    *   **Flags for current llama.cpp builds (checked against b12675)** - `--no-mmap` / `--mlock` are replaced by `--load-mode` in the parameter browser, the tuning wizard, the first-run template and the example files. Flags that no longer exist were removed from the browser, and `--draft` / `--draft-min` became `--spec-draft-n-max` / `--spec-draft-n-min`. Older builds still need the old flags; type them in by hand. Existing models files are not changed.
 *   12/09/2026 - low-severity fixes from the same audit (output panel, log decoding, waits, process kills).
     *   **Fix: tags vanished from the output panel** — log lines were added as rich text, so `<think>`, `<tool_call>`, `<|im_start|>` and similar template tags in engine logs disappeared or broke the formatting. The panel now shows every line as plain text, exactly as the engine printed it.
     *   **Fix: accented and non-Latin characters could drop out of the log** — a character split across two reads of the engine's output was thrown away. Output is now decoded continuously, so it arrives intact.

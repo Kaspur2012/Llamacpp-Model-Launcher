@@ -223,10 +223,9 @@ class RightPanel(QWidget):
             if p.key == '--config':
                 config_value = p.value
                 break
-        # Reset re-populates the SAME profile: restore the in-memory saved-state
-        # snapshot instead of re-reading the file (a launch auto-write may have
-        # pushed unsaved edits to disk — Reset must undo them). Selecting a
-        # different profile or a different --config path reads the file fresh.
+        # Reset re-populates the SAME profile: a launch auto-write may have pushed
+        # unsaved edits to disk and must be undone first. Selecting a different
+        # profile or a different --config path just reads the file fresh.
         same_file = (self.strata_panel.is_loaded()
                      and os.path.normcase(str(self.strata_panel.config_path() or ""))
                      == os.path.normcase(str(config_value or "")))
@@ -249,8 +248,12 @@ class RightPanel(QWidget):
         """True when the Strata config editor holds unsaved changes."""
         return self.strata_panel.is_dirty()
 
-    def mark_strata_config_clean(self):
-        self.strata_panel.mark_clean()
+    def strata_config_has_unsaved(self):
+        """Like strata_config_is_dirty(), but also True when a launch wrote unsaved edits."""
+        return self._is_strata_model and self.strata_panel.has_unsaved()
+
+    def mark_strata_config_launched(self, cfg):
+        self.strata_panel.mark_launched(cfg)
 
     def mark_strata_config_saved(self, cfg):
         """Explicit Save to File: the current config becomes the saved state."""
@@ -259,8 +262,7 @@ class RightPanel(QWidget):
 
     def revert_strata_config_file(self):
         """Discard path: undo a provisional launch write by putting the saved
-        snapshot back on disk. No-op for non-Strata profiles or when the file
-        already matches the saved state."""
+        snapshot back on disk. No-op unless the file still holds that launch write."""
         return self.strata_panel.revert_file_to_saved()
 
     def add_strata_arg(self, flag, value):
