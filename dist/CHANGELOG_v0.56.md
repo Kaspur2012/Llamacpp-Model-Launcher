@@ -150,3 +150,34 @@ control endpoint now closes that loop:
 - **Reload never dead-ends on elevation.** With the launcher unreachable, `Reload` fails with a message
   naming the exact privileged fallback (`-Action SelfSwap -Entry <name> -ViaHelper`) instead of a raw
   `ELEVATION-DENIED` / named-pipe error.
+
+## 2026-12-22 — Fixes from a full review 🔧
+
+### Fixes & Improvements
+
+- **Missing models file no longer stops the launcher.** The "Models File Not Found" dialog itself crashed;
+  Browse and Cancel now work.
+- **Swaps through `/start` wait for the old engine to exit.** The new engine was started before the old one's
+  exit was registered, which could leave no model running.
+- **Discard and Reset keep outside edits to a Strata JSON.** The launcher only takes back its own unsaved
+  launch write; Reset shows the file as it is on disk.
+- **`/reload` refuses on unsaved editor edits** (same rule as `/start`) instead of opening a dialog, and works
+  on a launcher that has not loaded anything yet.
+- **Unexpected errors are shown and logged** to `launcher-errors.log` in
+  `%LOCALAPPDATA%\Llamacpp-Model-Launcher\` instead of closing the launcher silently.
+- **Cancel on Add and Duplicate really cancels.** Add offers Save / Discard / Cancel; Duplicate offers
+  Save / No (keep the changes only in the copy) / Cancel.
+- **Deleting or saving a profile no longer leaves `env:` / `llamacppdir:` lines behind** on the profile above.
+- **Strata numbers stay numbers** when a whole number is changed to a decimal (`1` to `0.7`).
+- **`/status` reports `loaded` only when llama-server has finished loading**, not as soon as its port opens.
+- **Flags updated for current llama.cpp (checked against b12675):** `--load-mode` replaces `--no-mmap` /
+  `--mlock`, `--spec-draft-n-max` / `--spec-draft-n-min` replace `--draft` / `--draft-min`, and removed flags
+  are gone from the parameter browser. Existing models files are not changed.
+
+### Technical Changes
+
+- `core/error_log.py` (new): exception hook, error log and startup-failure message, installed by `run_app.py`
+- `main_window.py`: `_wait_for_process_exit()` used by `/start` and `/reload`; `_engine_is_ready()` for `/status`
+- `platform_utils.py`: `http_health_ok()` checks llama-server's `/health`
+- `model_manager.py`: save and delete share one rule for which lines belong to a profile (`_metadata_lines()`)
+- `strata_config_panel.py` / `right_panel.py`: the launcher tracks its own provisional launch write

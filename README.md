@@ -304,6 +304,7 @@ Full agent contract, ownership rules and troubleshooting: [`docs/AGENT_RELOAD_HO
     *   **Fix: a whole number in a Strata config became text when changed to a decimal** - `1` to `0.7` now saves `0.7`, not `"0.7"`.
     *   **Fix: `/status` said `loaded` while llama-server was still loading** - it now waits for the load to finish.
     *   **Flags for current llama.cpp builds (checked against b12675)** - `--no-mmap` / `--mlock` are replaced by `--load-mode` in the parameter browser, the tuning wizard, the first-run template and the example files. Flags that no longer exist were removed from the browser, and `--draft` / `--draft-min` became `--spec-draft-n-max` / `--spec-draft-n-min`. Older builds still need the old flags; type them in by hand. Existing models files are not changed.
+    *   Release EXE is `run_app.exe` (rebuilt in `dist\`)
 *   12/09/2026 - low-severity fixes from the same audit (output panel, log decoding, waits, process kills).
     *   **Fix: tags vanished from the output panel** — log lines were added as rich text, so `<think>`, `<tool_call>`, `<|im_start|>` and similar template tags in engine logs disappeared or broke the formatting. The panel now shows every line as plain text, exactly as the engine printed it.
     *   **Fix: accented and non-Latin characters could drop out of the log** — a character split across two reads of the engine's output was thrown away. Output is now decoded continuously, so it arrives intact.
