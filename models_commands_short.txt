@@ -8,7 +8,7 @@
 
 
 Qwen3.6-27B-UD-Q5_K_XL_MTP_200K-MultiGPU-Tensor
-llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q5_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode tensor --spec-draft-n-max 3 -c 185000 --spec-default --chat-template-file D:\backup_models\llm\qwen36_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true}" -ts 0.840,0.160 -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/mmproj-BF16.gguf
+llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q5_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode tensor --spec-draft-n-max 3 -c 185000 --spec-default --chat-template-file D:\backup_models\llm\qwen36_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true}" -ts 0.840,0.160 -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/mmproj-BF16.gguf
 env:MTMD_BACKEND_DEVICE=cuda1
 
 
@@ -21,11 +21,11 @@ llama-server.exe -m D:/backup_models/llm/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf -c 7
 
 
 Qwen3.8-27B-UD-Q6_K_XL_MTP_85K-MultiGPU-Tensor
-llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-UD-Q6_K_XL.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode tensor --spec-draft-n-max 3 -c 85000 --spec-default --chat-template-file "D:/backup_models/llm/Qwen3_8/Qwen 3.8 improved chat template.jinja" --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ts 0.815,0.185 -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf
+llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-UD-Q6_K_XL.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode tensor --spec-draft-n-max 3 -c 85000 --spec-default --chat-template-file "D:/backup_models/llm/Qwen3_8/Qwen 3.8 improved chat template.jinja" --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ts 0.815,0.185 -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf
 env:MTMD_BACKEND_DEVICE=cuda1
 
 Qwen3.6-27B-UD-Q5_K_XL_MTP_F16_125K-MultiGPU-Tensor
-llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q5_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode tensor --spec-draft-n-max 3 -c 125000 --spec-default --chat-template-file D:\backup_models\llm\qwen36_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true}" -ts 0.820,0.180 --mmproj D:/backup_models/llm/mmproj-BF16.gguf
+llama-server.exe -m D:/backup_models/llm/Qwen3.6-27B-UD-Q5_K_XL.gguf --jinja --temp 0.6 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode tensor --spec-draft-n-max 3 -c 125000 --spec-default --chat-template-file D:\backup_models\llm\qwen36_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true}" -ts 0.820,0.180 --mmproj D:/backup_models/llm/mmproj-BF16.gguf
 env:MTMD_BACKEND_DEVICE=cuda1
 
 
@@ -43,11 +43,11 @@ ninfer-serve.exe D:/backup_models/llm/qwen3_8_27b.ninfer --host 127.0.0.1 --port
 llamacppdir: D:/llamacpp/ninfer-rtx3090-windows-x64-0.6.0-rtx3090
 
 Qwen3.8-27B-MQ-Q5_K_S_1_125K
-llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-MQ-Q5_K_S_1.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none --spec-draft-n-max 3 -c 125000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95
+llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-MQ-Q5_K_S_1.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode none --spec-draft-n-max 3 -c 125000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95
 env:MTMD_BACKEND_DEVICE=cuda1
 
 Qwen3.8-27B-MQ-Q5_K_3_100K
-llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-MQ-Q5_K_3.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on --no-mmap -mg 0 --split-mode none --spec-draft-n-max 3 -c 100000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95
+llama-server.exe -m D:/backup_models/llm/Qwen3_8/Qwen3.8-27B-MQ-Q5_K_3.gguf --jinja --temp 1.0 --top-k 20 --min-p 0.0 --no-warmup -ngl 99 --spec-type draft-mtp,ngram-mod -np 1 -fit off --flash-attn on --load-mode none -mg 0 --split-mode none --spec-draft-n-max 3 -c 100000 --spec-default --chat-template-file D:/backup_models/llm/Qwen3_8/sharp_chat_template.jinja --chat-template-kwargs "{\"preserve_thinking\": true, \"reasoning_effort\":\"xhigh\"}" -ctk q8_0 -ctv q8_0 --mmproj D:/backup_models/llm/Qwen3_8/mmproj-F16.gguf --top_p 0.95
 env:MTMD_BACKEND_DEVICE=cuda1
 
 

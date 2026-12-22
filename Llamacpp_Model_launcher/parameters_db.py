@@ -49,7 +49,7 @@ Beyond just launching models, this version features an intelligent **Tuning Wiza
 *   **Model Name**: Rename your configuration here.
 *   **Parameter List**:
     *   **Text Fields**: For values (e.g., `-c 8192`).
-    *   **Checkboxes**: For flags (e.g., `--no-mmap`).
+    *   **Checkboxes**: For flags (e.g., `--jinja`).
     *   **Browse Buttons**: Parameters like `-m` (Model Path) or `--mmproj` (Vision Adapter) have a browse button to select files easily.
 *   **Management**: Duplicate, Delete, or Save configurations to your file.
 
@@ -102,7 +102,7 @@ When tuning large models, the wizard detects if the model is too large for your 
 ### 6. Advanced Tips
 
 *   **Tensor Split (-ts)**: *(Windows/NVIDIA multi-GPU only)* The wizard automatically calculates the split ratio based on the VRAM capacity of each card.
-*   **Apple Silicon**: Use `-ngl 999` to offload all layers to the Metal GPU. With unified memory, there is no separate "VRAM" — the GPU and CPU share the same RAM pool. The `--no-mmap` flag is generally NOT recommended on macOS; the default mmap provides faster loading and efficient memory management.
+*   **Apple Silicon**: Use `-ngl 999` to offload all layers to the Metal GPU. With unified memory, there is no separate "VRAM" — the GPU and CPU share the same RAM pool. Turning memory-mapping off (`--load-mode none`) is generally NOT recommended on macOS; the default mmap provides faster loading and efficient memory management.
 *   **Vision Models**: The app detects `Qwen2-VL`, `Qwen3.5` and similar architectures. Use `--mmproj` to point to the vision projector file (e.g., `mmproj-F32.gguf`) to enable image input.
 *   **Speculative Decoding**: If you have a draft model selected (`-md`), the wizard optimizes settings for both the main and draft models simultaneously.
 
@@ -364,8 +364,7 @@ LLAMA_CPP_PARAMETERS = [
         "name": "Memory & System Parameters",
         "collapsed": True,
         "parameters": [
-            {'name': 'MLock', 'id': 'mlock', 'type': 'checkbox', 'default': False, 'description': 'Force system to keep model in RAM rather than swapping or compressing. Environment variable: LLAMA_ARG_MLOCK', 'prefix': '--mlock'},
-            {'name': 'No MMap', 'id': 'no-mmap', 'type': 'checkbox', 'default': False, 'description': 'Do not memory-map model (slower load but may reduce pageouts if not using mlock). Environment variable: LLAMA_ARG_NO_MMAP', 'prefix': '--no-mmap'},
+            {'name': 'Load Mode', 'id': 'load-mode', 'type': 'select', 'options': ['auto', 'none', 'mmap', 'mlock', 'mmap+mlock', 'dio'], 'default': 'auto', 'description': 'How the model file is loaded. none = no memory-mapping (the old --no-mmap), mlock = keep the model in RAM (the old --mlock), dio = DirectIO. Older llama.cpp builds use --no-mmap / --mlock instead. Environment variable: LLAMA_ARG_LOAD_MODE', 'prefix': '--load-mode'},
             {'name': 'NUMA', 'id': 'numa', 'type': 'select', 'default': '', 'options': ['', 'distribute', 'isolate', 'numactl'], 'description': 'Attempt optimizations that help on some NUMA systems. Environment variable: LLAMA_ARG_NUMA', 'prefix': '--numa'},
             {'name': 'Device', 'id': 'device', 'type': 'text', 'default': '', 'description': "Comma-separated list of devices to use for offloading (none = don't offload). Use --list-devices to see available devices. Environment variable: LLAMA_ARG_DEVICE", 'prefix': '-dev'},
             {'name': 'List Devices', 'id': 'list-devices', 'type': 'checkbox', 'default': False, 'description': 'Print list of available devices and exit', 'prefix': '--list-devices'},
@@ -498,10 +497,6 @@ LLAMA_CPP_PARAMETERS = [
             {'name': 'MMProj URL', 'id': 'mmproj-url', 'type': 'text', 'default': '', 'description': 'URL to a multimodal projector file. Environment variable: LLAMA_ARG_MMPROJ_URL', 'prefix': '--mmproj-url'},
             {'name': 'No MMProj', 'id': 'no-mmproj', 'type': 'checkbox', 'default': False, 'description': 'Explicitly disable multimodal projector, useful when using -hf. Environment variable: LLAMA_ARG_NO_MMPROJ', 'prefix': '--no-mmproj'},
             {'name': 'No MMProj Offload', 'id': 'no-mmproj-offload', 'type': 'checkbox', 'default': False, 'description': 'Do not offload multimodal projector to GPU. Environment variable: LLAMA_ARG_NO_MMPROJ_OFFLOAD', 'prefix': '--no-mmproj-offload'},
-            {'name': 'HF Repo V', 'id': 'hf-repo-v', 'type': 'text', 'default': '', 'description': 'Hugging Face model repository for the vocoder model. Environment variable: LLAMA_ARG_HF_REPO_V', 'prefix': '-hfv'},
-            {'name': 'HF File V', 'id': 'hf-file-v', 'type': 'text', 'default': '', 'description': 'Hugging Face model file for the vocoder model. Environment variable: LLAMA_ARG_HF_FILE_V', 'prefix': '-hffv'},
-            {'name': 'Model Vocoder', 'id': 'model-vocoder', 'type': 'text', 'default': '', 'description': 'Vocoder model for audio generation (default: unused)', 'prefix': '-mv'},
-            {'name': 'TTS Use Guide Tokens', 'id': 'tts-use-guide-tokens', 'type': 'checkbox', 'default': False, 'description': 'Use guide tokens to improve TTS word recall', 'prefix': '--tts-use-guide-tokens'},
         ]
     },
     {
@@ -513,14 +508,12 @@ LLAMA_CPP_PARAMETERS = [
             {'name': 'N CPU MoE Draft', 'id': 'n-cpu-moe-draft', 'type': 'number', 'default': '0', 'description': 'Keep the Mixture of Experts (MoE) weights of the first N layers in the CPU for the draft model. Environment variable: LLAMA_ARG_N_CPU_MOE_DRAFT', 'prefix': '-ncmoed'},
             {'name': 'Threads Draft', 'id': 'threads-draft', 'type': 'number', 'default': '-1', 'description': 'Number of threads to use during generation (default: same as --threads)', 'prefix': '-td'},
             {'name': 'Threads Batch Draft', 'id': 'threads-batch-draft', 'type': 'number', 'default': '-1', 'description': 'Number of threads to use during batch and prompt processing (default: same as --threads-draft)', 'prefix': '-tbd'},
-            {'name': 'Draft Max', 'id': 'draft-max', 'type': 'number', 'default': '16', 'description': 'Number of tokens to draft for speculative decoding (default: 16). Environment variable: LLAMA_ARG_DRAFT_MAX', 'prefix': '--draft'},
-            {'name': 'Draft Min', 'id': 'draft-min', 'type': 'number', 'default': '0', 'description': 'Minimum number of draft tokens to use for speculative decoding (default: 0). Environment variable: LLAMA_ARG_DRAFT_MIN', 'prefix': '--draft-min'},
+            {'name': 'Draft Max', 'id': 'draft-max', 'type': 'number', 'default': '16', 'description': 'Number of tokens to draft for speculative decoding (default: 16). Environment variable: LLAMA_ARG_SPEC_DRAFT_N_MAX', 'prefix': '--spec-draft-n-max'},
+            {'name': 'Draft Min', 'id': 'draft-min', 'type': 'number', 'default': '0', 'description': 'Minimum number of draft tokens to use for speculative decoding (default: 0). Environment variable: LLAMA_ARG_SPEC_DRAFT_N_MIN', 'prefix': '--spec-draft-n-min'},
             {'name': 'Draft P Min', 'id': 'draft-p-min', 'type': 'number', 'default': '0.8', 'description': 'Minimum speculative decoding probability (greedy) (default: 0.8). Environment variable: LLAMA_ARG_DRAFT_P_MIN', 'prefix': '--draft-p-min'},
-            {'name': 'Context Size Draft', 'id': 'ctx-size-draft', 'type': 'number', 'default': '0', 'description': 'Size of the prompt context for the draft model (default: 0, 0 = loaded from model). Environment variable: LLAMA_ARG_CTX_SIZE_DRAFT', 'prefix': '-cd'},
             {'name': 'Device Draft', 'id': 'device-draft', 'type': 'text', 'default': '', 'description': 'Comma-separated list of devices to use for offloading the draft model. Use --list-devices to see a list of available devices', 'prefix': '-devd'},
             {'name': 'GPU Layers Draft', 'id': 'gpu-layers-draft', 'type': 'number', 'default': '0', 'description': 'Number of layers to store in VRAM for the draft model. Environment variable: LLAMA_ARG_N_GPU_LAYERS_DRAFT', 'prefix': '-ngld'},
             {'name': 'Model Draft', 'id': 'model-draft', 'type': 'text', 'default': '', 'description': 'Draft model for speculative decoding (default: unused). Environment variable: LLAMA_ARG_MODEL_DRAFT', 'prefix': '-md'},
-            {'name': 'Spec Replace', 'id': 'spec-replace', 'type': 'text', 'default': '', 'description': 'Translate the string in TARGET into DRAFT if the draft model and main model are not compatible. Format: TARGET DRAFT', 'prefix': '--spec-replace'},
             {'name': 'Cache Type K Draft', 'id': 'cache-type-k-draft', 'type': 'select', 'default': 'f16', 'options': ['f32', 'f16', 'bf16', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1'], 'description': 'KV cache data type for K for the draft model (default: f16). Environment variable: LLAMA_ARG_CACHE_TYPE_K_DRAFT', 'prefix': '-ctkd'},
             {'name': 'Cache Type V Draft', 'id': 'cache-type-v-draft', 'type': 'select', 'default': 'f16', 'options': ['f32', 'f16', 'bf16', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1'], 'description': 'KV cache data type for V for the draft model (default: f16). Environment variable: LLAMA_ARG_CACHE_TYPE_V_DRAFT', 'prefix': '-ctvd'},
         ]
@@ -563,9 +556,6 @@ LLAMA_CPP_PARAMETERS = [
         "name": "Pre-configured Model Shortcuts",
         "collapsed": True,
         "parameters": [
-            {'name': 'Embed BGE Small EN Default', 'id': 'embd-bge-small-en-default', 'type': 'checkbox', 'default': False, 'description': 'Use default bge-small-en-v1.5 model (note: can download weights from the internet)', 'prefix': '--embd-bge-small-en-default'},
-            {'name': 'Embed E5 Small EN Default', 'id': 'embd-e5-small-en-default', 'type': 'checkbox', 'default': False, 'description': 'Use default e5-small-v2 model (note: can download weights from the internet)', 'prefix': '--embd-e5-small-en-default'},
-            {'name': 'Embed GTE Small Default', 'id': 'embd-gte-small-default', 'type': 'checkbox', 'default': False, 'description': 'Use default gte-small model (note: can download weights from the internet)', 'prefix': '--embd-gte-small-default'},
             {'name': 'FIM Qwen 1.5B Default', 'id': 'fim-qwen-1.5b-default', 'type': 'checkbox', 'default': False, 'description': 'Use default Qwen 2.5 Coder 1.5B (note: can download weights from the internet)', 'prefix': '--fim-qwen-1.5b-default'},
             {'name': 'FIM Qwen 3B Default', 'id': 'fim-qwen-3b-default', 'type': 'checkbox', 'default': False, 'description': 'Use default Qwen 2.5 Coder 3B (note: can download weights from the internet)', 'prefix': '--fim-qwen-3b-default'},
             {'name': 'FIM Qwen 7B Default', 'id': 'fim-qwen-7b-default', 'type': 'checkbox', 'default': False, 'description': 'Use default Qwen 2.5 Coder 7B (note: can download weights from the internet)', 'prefix': '--fim-qwen-7b-default'},
